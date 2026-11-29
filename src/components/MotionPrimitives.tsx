@@ -45,7 +45,7 @@ export const FocusXMark: React.FC<{ className?: string }> = ({ className = 'w-7 
     viewBox="0 0 36 36"
     fill="none"
     xmlns="http://www.w3.org/2000/svg"
-    className={className}
+    className={`fx-logo ${className}`}
     aria-hidden="true"
   >
     <rect width="36" height="36" rx="10" className="fill-[#006948] dark:fill-[#58CD9B]" />
@@ -201,7 +201,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm overflow-y-auto flex items-center justify-center p-3 sm:p-5"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 14 }}
@@ -209,7 +209,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
             exit={{ opacity: 0, scale: 0.96, y: 10 }}
             transition={FLOW_SPRING}
             onClick={(e) => e.stopPropagation()}
-            className={`bg-white dark:bg-[#1C1823] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl ${maxWidthClass} w-full shadow-2xl overflow-hidden`}
+            className={`my-auto bg-white dark:bg-[#1C1823] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl ${maxWidthClass} w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden`}
           >
             {children}
           </motion.div>

@@ -194,9 +194,27 @@ export interface FocusSessionLog {
   taskTitle?: string;
 }
 
-export type HandwritingFontId = 'caveat' | 'patrick' | 'architect' | 'kalam';
-export type PaperStyleId = 'ruled' | 'grid' | 'dotted' | 'parchment' | 'blank';
-export type InkColorId = 'royal' | 'charcoal' | 'forest' | 'plum' | 'crimson';
+export type HandwritingFontId =
+  | 'caveat'
+  | 'patrick'
+  | 'architect'
+  | 'kalam'
+  | 'indie'
+  | 'shadows'
+  | 'homemade'
+  | 'reenie';
+export type PaperStyleId = 'ruled' | 'grid' | 'dotted' | 'parchment' | 'cornell' | 'darkboard' | 'blank';
+export type InkColorId = 'royal' | 'charcoal' | 'forest' | 'plum' | 'crimson' | 'teal' | 'sepia' | 'chalk';
+export type FreestylePenKind = 'fountain' | 'ballpoint' | 'pencil' | 'brush' | 'highlighter' | 'eraser';
+
+export interface FreestyleStroke {
+  id: string;
+  tool: Exclude<FreestylePenKind, 'eraser'>;
+  color: string;
+  width: number;
+  opacity: number;
+  points: NormalizedPoint[];
+}
 
 export interface HandwritingArtifact {
   id: string;
@@ -208,6 +226,7 @@ export interface HandwritingArtifact {
   font: HandwritingFontId;
   paper: PaperStyleId;
   ink: InkColorId;
+  freestyleStrokes?: FreestyleStroke[];
 }
 
 export interface GameScores {
@@ -220,6 +239,8 @@ export interface GameScores {
   memoryBestLevel: number;
   logicSolved: number;
   syllogismSolved?: number;
+  reactionBestMs?: number;
+  sequenceSolved?: number;
   totalPulse: number;
 }
 

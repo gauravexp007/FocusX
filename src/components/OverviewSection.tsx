@@ -169,7 +169,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               as="h1"
               text={`Welcome back, ${firstName}`}
               highlightLastWord
-              className="font-display text-2xl sm:text-3xl lg:text-[34px] font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tracking-tight leading-tight"
+              className="fx-lemon text-xl sm:text-2xl lg:text-[30px] font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tracking-wide leading-tight"
             />
             <p className="text-sm text-[#574146] dark:text-[#C4B7C1] leading-relaxed">
               You have completed{' '}

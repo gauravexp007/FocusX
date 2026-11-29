@@ -245,7 +245,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm overflow-y-auto flex items-start justify-center pt-[8vh] sm:pt-[12vh] pb-6 px-3 sm:px-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: -12 }}
@@ -253,7 +253,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             exit={{ opacity: 0, scale: 0.97, y: -8 }}
             transition={FLOW_SPRING}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl bg-white dark:bg-[#1A1622] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+            className="w-full max-w-xl max-h-[82dvh] bg-white dark:bg-[#1A1622] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
             role="dialog"
             aria-label="FocusX Command Palette"
           >

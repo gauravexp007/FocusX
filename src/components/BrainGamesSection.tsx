@@ -5,11 +5,13 @@ import {
   CornerDownLeft,
   Delete,
   Flame,
+  Gauge,
   HelpCircle,
   Play,
   RotateCcw,
   Shuffle,
   SkipForward,
+  Sparkles,
   Timer,
   Trophy,
   Volume2,
@@ -36,9 +38,9 @@ interface BrainGamesSectionProps {
   onNotify: (msg: string) => void;
 }
 
-type GameCategory = 'all' | 'math' | 'logic' | 'memory' | 'spatial';
+type GameSectionId = 'maths' | 'logic' | 'mind' | 'ability';
+type GameCategoryFilter = 'all' | GameSectionId;
 type SprintOp = '+' | '−' | '×' | '÷';
-type SprintMix = 'mixed' | 'addsub' | 'muldiv';
 type SprintDiff = 'Warm-up' | 'Standard' | 'Pro';
 
 interface SprintQuestion {
@@ -54,6 +56,15 @@ interface OpBreakdown {
   attempts: number;
 }
 
+interface SequenceQuestion {
+  terms: number[];
+  answer: number;
+  options: number[];
+  rule: string;
+  tag: string;
+  key: string;
+}
+
 const EMPTY_OP_STATS = (): Record<SprintOp, OpBreakdown> => ({
   '+': { solved: 0, attempts: 0 },
   '−': { solved: 0, attempts: 0 },
@@ -63,6 +74,7 @@ const EMPTY_OP_STATS = (): Record<SprintOp, OpBreakdown> => ({
 
 const SPRINT_DURATION_MS = 60_000;
 const STROOP_DURATION_MS = 30_000;
+const REACTION_TRIALS = 5;
 
 const STROOP_COLORS = [
   { name: 'RED', keyHint: '1 / R', hex: '#DC2626' },
@@ -71,11 +83,43 @@ const STROOP_COLORS = [
   { name: 'AMBER', keyHint: '4 / A', hex: '#D97706' },
 ];
 
+const GAME_SECTIONS: Array<{
+  id: GameSectionId;
+  label: string;
+  tagline: string;
+  accent: string;
+}> = [
+  {
+    id: 'maths',
+    label: 'Maths',
+    tagline: 'Mixed arithmetic velocity & target-number synthesis',
+    accent: 'text-[#006948] dark:text-[#6EE7B7]',
+  },
+  {
+    id: 'logic',
+    label: 'Logic',
+    tagline: 'Formal truth-table proofs & syllogism verification',
+    accent: 'text-[#1D4ED8] dark:text-[#93C5FD]',
+  },
+  {
+    id: 'mind',
+    label: 'Mind',
+    tagline: 'Selective attention control & spatial working memory',
+    accent: 'text-[#A3265B] dark:text-[#FFB1C6]',
+  },
+  {
+    id: 'ability',
+    label: 'Ability',
+    tagline: 'Psychomotor reflex speed & fluid pattern aptitude',
+    accent: 'text-[#EA580C] dark:text-[#FDBA74]',
+  },
+];
+
 const GAME_META: Array<{
   id: BrainGameId;
   shortLabel: string;
   title: string;
-  category: Exclude<GameCategory, 'all'>;
+  section: GameSectionId;
   subtitle: string;
   accentText: string;
 }> = [
@@ -83,7 +127,7 @@ const GAME_META: Array<{
     id: 'mathSprint',
     shortLabel: '60s Math Sprint',
     title: '60s Mixed Math Sprint',
-    category: 'math',
+    section: 'maths',
     subtitle: 'Mixed + − × ÷',
     accentText: 'text-[#006948] dark:text-[#6EE7B7]',
   },
@@ -91,7 +135,7 @@ const GAME_META: Array<{
     id: 'math24',
     shortLabel: '24-Math Blitz',
     title: '24-Math Blitz',
-    category: 'math',
+    section: 'maths',
     subtitle: 'Target Expression',
     accentText: 'text-[#A3265B] dark:text-[#FFB1C6]',
   },
@@ -99,7 +143,7 @@ const GAME_META: Array<{
     id: 'knights',
     shortLabel: 'Knights & Knaves',
     title: 'Knights & Knaves',
-    category: 'logic',
+    section: 'logic',
     subtitle: 'Truth-Table Deduction',
     accentText: 'text-[#1D4ED8] dark:text-[#93C5FD]',
   },
@@ -107,7 +151,7 @@ const GAME_META: Array<{
     id: 'syllogism',
     shortLabel: 'Syllogism Verifier',
     title: 'Syllogism Verifier',
-    category: 'logic',
+    section: 'logic',
     subtitle: 'Premise Validity',
     accentText: 'text-[#6D28D9] dark:text-[#C4B5FD]',
   },
@@ -115,7 +159,7 @@ const GAME_META: Array<{
     id: 'stroop',
     shortLabel: 'Stroop Reflex',
     title: 'Stroop Color Reflex',
-    category: 'memory',
+    section: 'mind',
     subtitle: '30s Attention Test',
     accentText: 'text-[#DC2626] dark:text-[#FCA5A5]',
   },
@@ -123,9 +167,25 @@ const GAME_META: Array<{
     id: 'memory',
     shortLabel: 'Pattern Matrix',
     title: 'Pattern Matrix Recall',
-    category: 'spatial',
+    section: 'mind',
     subtitle: '4×4 Spatial Sequence',
     accentText: 'text-[#0F766E] dark:text-[#5EEAD4]',
+  },
+  {
+    id: 'reaction',
+    shortLabel: 'Velocity Reflex',
+    title: 'Velocity Reflex Test',
+    section: 'ability',
+    subtitle: '5-Trial Speed Index',
+    accentText: 'text-[#EA580C] dark:text-[#FDBA74]',
+  },
+  {
+    id: 'sequence',
+    shortLabel: 'Sequence IQ',
+    title: 'Number Sequence IQ',
+    section: 'ability',
+    subtitle: 'Fluid Pattern Aptitude',
+    accentText: 'text-[#0284C7] dark:text-[#7DD3FC]',
   },
 ];
 
@@ -133,20 +193,21 @@ function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-function generateSprintQuestion(
-  mix: SprintMix,
+/**
+ * Always generates strictly MIXED arithmetic (+, −, ×, ÷) with clean integer answers.
+ * Avoids repeating the same operator or exact question back-to-back too frequently.
+ */
+function generateMixedSprintQuestion(
   diff: SprintDiff,
-  prevKey?: string
+  prevKey?: string,
+  prevOp?: SprintOp
 ): SprintQuestion {
-  const pool: SprintOp[] =
-    mix === 'addsub'
-      ? ['+', '−']
-      : mix === 'muldiv'
-        ? ['×', '÷']
-        : ['+', '−', '×', '÷'];
+  const allOps: SprintOp[] = ['+', '−', '×', '÷'];
 
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const op = pool[Math.floor(Math.random() * pool.length)];
+  for (let attempt = 0; attempt < 16; attempt++) {
+    // Strongly favor rotating through all 4 mixed operations
+    const candidates = prevOp && attempt < 10 ? allOps.filter((o) => o !== prevOp) : allOps;
+    const op = candidates[Math.floor(Math.random() * candidates.length)];
     let a = 0;
     let b = 0;
     let answer = 0;
@@ -188,7 +249,7 @@ function generateSprintQuestion(
       }
       answer = a * b;
     } else {
-      // Exact clean integer division: dividend = divisor * quotient
+      // Exact integer division: dividend = divisor * quotient
       if (diff === 'Warm-up') {
         b = randInt(2, 9);
         answer = randInt(2, 9);
@@ -209,6 +270,113 @@ function generateSprintQuestion(
   }
 
   return { a: 12, b: 8, op: '+', answer: 20, key: '12+8' };
+}
+
+/**
+ * Generates endless, varied fluid-reasoning number sequence puzzles for the Ability section.
+ */
+function generateSequenceQuestion(prevKey?: string): SequenceQuestion {
+  const buildOptions = (ans: number): number[] => {
+    const set = new Set<number>([ans]);
+    const offsets = [-6, -4, -3, -2, -1, 1, 2, 3, 4, 6, 8, -8, 10, -10];
+    while (set.size < 4) {
+      const delta = offsets[Math.floor(Math.random() * offsets.length)];
+      const candidate = ans + delta;
+      if (candidate > 0 && candidate !== ans) {
+        set.add(candidate);
+      }
+    }
+    return Array.from(set).sort((x, y) => x - y);
+  };
+
+  for (let tries = 0; tries < 10; tries++) {
+    const kind = randInt(0, 5);
+    let terms: number[] = [];
+    let answer = 0;
+    let rule = '';
+    let tag = '';
+
+    if (kind === 0) {
+      // Increasing-step difference: +d, +(d+s), +(d+2s)...
+      const start = randInt(2, 16);
+      const step = randInt(2, 6);
+      const inc = randInt(2, 4);
+      terms = [start];
+      let d = step;
+      for (let i = 0; i < 4; i++) {
+        terms.push(terms[terms.length - 1] + d);
+        d += inc;
+      }
+      answer = terms[4] + d;
+      tag = 'Second-Order Progression';
+      rule = `Differences increase by +${inc} each step (+${step}, +${step + inc}, +${step + 2 * inc}, +${step + 3 * inc}, then +${d}).`;
+    } else if (kind === 1) {
+      // Multiply-and-shift: ×2 + k
+      const start = randInt(2, 6);
+      const k = randInt(1, 4);
+      terms = [start];
+      for (let i = 0; i < 4; i++) {
+        terms.push(terms[terms.length - 1] * 2 + k);
+      }
+      answer = terms[4] * 2 + k;
+      tag = 'Recursive Multiplier';
+      rule = `Each term doubles the previous term and adds ${k} (next = ${terms[4]} × 2 + ${k} = ${answer}).`;
+    } else if (kind === 2) {
+      // Square sequence with offset: n² + c
+      const baseN = randInt(2, 5);
+      const offset = randInt(-2, 4);
+      terms = [0, 1, 2, 3, 4].map((i) => (baseN + i) ** 2 + offset);
+      const nextN = baseN + 5;
+      answer = nextN ** 2 + offset;
+      const offsetLabel = offset === 0 ? '' : offset > 0 ? ` + ${offset}` : ` − ${Math.abs(offset)}`;
+      tag = 'Quadratic Series';
+      rule = `Follows n²${offsetLabel} starting at n = ${baseN}, so next is ${nextN}²${offsetLabel} = ${answer}.`;
+    } else if (kind === 3) {
+      // Fibonacci-like sum of previous two
+      const a = randInt(2, 7);
+      const b = randInt(3, 9);
+      terms = [a, b, a + b, a + 2 * b, 2 * a + 3 * b];
+      answer = terms[3] + terms[4];
+      tag = 'Additive Recurrence';
+      rule = `Each term is the sum of the two preceding terms (${terms[3]} + ${terms[4]} = ${answer}).`;
+    } else if (kind === 4) {
+      // Alternating operations (+p, ×2, +p, ×2...)
+      const start = randInt(2, 7);
+      const p = randInt(2, 5);
+      const t1 = start + p;
+      const t2 = t1 * 2;
+      const t3 = t2 + p;
+      const t4 = t3 * 2;
+      terms = [start, t1, t2, t3, t4];
+      answer = t4 + p;
+      tag = 'Alternating Rule';
+      rule = `Alternates between +${p} and ×2. After ×2 to reach ${t4}, apply +${p} = ${answer}.`;
+    } else {
+      // Interleaved dual series (odd indices +a, even indices +b)
+      const s1 = randInt(4, 15);
+      const s2 = randInt(10, 28);
+      const d1 = randInt(3, 7);
+      const d2 = randInt(4, 9);
+      terms = [s1, s2, s1 + d1, s2 + d2, s1 + 2 * d1];
+      answer = s2 + 2 * d2;
+      tag = 'Interleaved Dual-Series';
+      rule = `Odd positions add +${d1} (${s1}, ${s1 + d1}, ${s1 + 2 * d1}); even positions add +${d2} (${s2}, ${s2 + d2}, ${answer}).`;
+    }
+
+    const key = terms.join(',');
+    if (key !== prevKey) {
+      return { terms, answer, options: buildOptions(answer), rule, tag, key };
+    }
+  }
+
+  return {
+    terms: [4, 9, 16, 25, 36],
+    answer: 49,
+    options: [45, 47, 49, 52],
+    rule: 'Consecutive squares (2², 3², 4², 5², 6²), so next is 7² = 49.',
+    tag: 'Quadratic Series',
+    key: '4,9,16,25,36',
+  };
 }
 
 function safeEvaluateMath(tokens: string[]): number | null {
@@ -241,7 +409,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   onNotify,
 }) => {
   const [activeGame, setActiveGame] = useState<BrainGameId>('mathSprint');
-  const [categoryFilter, setCategoryFilter] = useState<GameCategory>('all');
+  const [categoryFilter, setCategoryFilter] = useState<GameCategoryFilter>('all');
   const [muted, setMuted] = useState(false);
 
   const arenaRef = useRef<HTMLElement | null>(null);
@@ -253,16 +421,18 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   const onNotifyRef = useRef(onNotify);
   onNotifyRef.current = onNotify;
 
+  const activeGameMeta = GAME_META.find((g) => g.id === activeGame) ?? GAME_META[0];
+  const activeSection = activeGameMeta.section;
+
   // =========================================================================
-  // GAME 1: 60s MIXED MATH SPRINT (+ − × ÷)
+  // GAME 1 (MATHS): 60s MIXED MATH SPRINT (ALWAYS MIXED + − × ÷)
   // =========================================================================
   const [sprintPhase, setSprintPhase] = useState<'idle' | 'playing' | 'finished'>('idle');
-  const [sprintMix, setSprintMix] = useState<SprintMix>('mixed');
   const [sprintDiff, setSprintDiff] = useState<SprintDiff>('Standard');
   const [sprintAutoCheck, setSprintAutoCheck] = useState(true);
   const [sprintMsLeft, setSprintMsLeft] = useState(SPRINT_DURATION_MS);
   const [sprintQuestion, setSprintQuestion] = useState<SprintQuestion>(() =>
-    generateSprintQuestion('mixed', 'Standard')
+    generateMixedSprintQuestion('Standard')
   );
   const [sprintInput, setSprintInput] = useState('');
   const [sprintScore, setSprintScore] = useState(0);
@@ -284,7 +454,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
     bestStreak: sprintBestStreak,
   };
 
-  // Independent 60s timer — depends ONLY on sprintPhase so fast answers never reset/freeze timer
   useEffect(() => {
     if (sprintPhase !== 'playing') return;
     const id = window.setInterval(() => {
@@ -309,9 +478,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
             totalPulse: prev.totalPulse + Math.round(score * 0.5),
           };
         });
-        onNotifyRef.current(
-          `60s Math Sprint complete! ${solved} solved · ${score} pts.`
-        );
+        onNotifyRef.current(`60s Mixed Math Sprint complete! ${solved} solved · ${score} pts.`);
       }
     }, 80);
 
@@ -319,8 +486,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   }, [sprintPhase]);
 
   const startMathSprint = useCallback(
-    (overrideMix?: SprintMix, overrideDiff?: SprintDiff) => {
-      const mix = overrideMix ?? sprintMix;
+    (overrideDiff?: SprintDiff) => {
       const diff = overrideDiff ?? sprintDiff;
       setSprintScore(0);
       setSprintSolved(0);
@@ -331,13 +497,13 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
       setSprintInput('');
       setSprintFlash('none');
       setSprintNewRecord(false);
-      setSprintQuestion(generateSprintQuestion(mix, diff));
+      setSprintQuestion(generateMixedSprintQuestion(diff));
       sprintEndAtRef.current = Date.now() + SPRINT_DURATION_MS;
       setSprintMsLeft(SPRINT_DURATION_MS);
       setSprintPhase('playing');
       window.setTimeout(() => sprintInputRef.current?.focus(), 30);
     },
-    [sprintMix, sprintDiff]
+    [sprintDiff]
   );
 
   const triggerSprintFlash = useCallback((kind: 'correct' | 'wrong') => {
@@ -365,11 +531,11 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
         },
       }));
       setSprintInput('');
-      setSprintQuestion(generateSprintQuestion(sprintMix, sprintDiff, q.key));
+      setSprintQuestion(generateMixedSprintQuestion(sprintDiff, q.key, q.op));
       triggerSprintFlash('correct');
       playGameTone('correct', mutedRef.current);
     },
-    [sprintStreak, sprintDiff, sprintMix, triggerSprintFlash]
+    [sprintStreak, sprintDiff, triggerSprintFlash]
   );
 
   const handleSprintInputChange = useCallback(
@@ -422,10 +588,10 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
       },
     }));
     setSprintInput('');
-    setSprintQuestion(generateSprintQuestion(sprintMix, sprintDiff, sprintQuestion.key));
+    setSprintQuestion(generateMixedSprintQuestion(sprintDiff, sprintQuestion.key, sprintQuestion.op));
     playGameTone('wrong', mutedRef.current);
     sprintInputRef.current?.focus();
-  }, [sprintPhase, sprintQuestion, sprintMix, sprintDiff]);
+  }, [sprintPhase, sprintQuestion, sprintDiff]);
 
   const handleSprintNumpad = (key: string) => {
     if (sprintPhase !== 'playing') return;
@@ -441,7 +607,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
     sprintInputRef.current?.focus();
   };
 
-  // Global keyboard support during active Math Sprint (when focus isn't already inside an input)
   useEffect(() => {
     if (activeGame !== 'mathSprint' || sprintPhase !== 'playing') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -471,7 +636,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   }, [activeGame, sprintPhase, sprintInput, handleSprintInputChange, handleSprintSubmit]);
 
   // =========================================================================
-  // GAME 2: 24-MATH BLITZ (FIXED: no digit concatenation + independent timer)
+  // GAME 2 (MATHS): 24-MATH BLITZ
   // =========================================================================
   const [deckIndex, setDeckIndex] = useState(0);
   const [usedIndices, setUsedIndices] = useState<number[]>([]);
@@ -489,7 +654,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   const currentDeck = PUZZLE_24_DECKS[deckIndex];
   const liveEval = safeEvaluateMath(formulaTokens.map((t) => t.token));
 
-  // Independent 24-Math countdown — depends ONLY on mathTimerActive
   useEffect(() => {
     if (!mathTimerActive) return;
     const id = window.setInterval(() => {
@@ -650,7 +814,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
     }
   }, [mathExpired, usedIndices, formulaTokens, difficulty24, handleDealNewMath]);
 
-  // Keyboard shortcuts for 24-Math Blitz
   useEffect(() => {
     if (activeGame !== 'math24' || mathExpired) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -701,7 +864,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   ]);
 
   // =========================================================================
-  // GAME 3: KNIGHTS & KNAVES LOGIC DEDUCTION
+  // GAME 3 (LOGIC): KNIGHTS & KNAVES
   // =========================================================================
   const [logicIdx, setLogicIdx] = useState(0);
   const [logicSelected, setLogicSelected] = useState<number | null>(null);
@@ -728,7 +891,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   };
 
   // =========================================================================
-  // GAME 4: SYLLOGISM VERIFIER (BRAND NEW REAL GAME)
+  // GAME 4 (LOGIC): SYLLOGISM VERIFIER
   // =========================================================================
   const [sylIdx, setSylIdx] = useState(0);
   const [sylSelected, setSylSelected] = useState<'valid' | 'invalid' | 'undetermined' | null>(null);
@@ -761,7 +924,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   );
 
   // =========================================================================
-  // GAME 5: STROOP COLOR REFLEX (FIXED: independent timer + summary + keys)
+  // GAME 5 (MIND): STROOP COLOR REFLEX
   // =========================================================================
   const [stroopPhase, setStroopPhase] = useState<'idle' | 'playing' | 'finished'>('idle');
   const [stroopMsLeft, setStroopMsLeft] = useState(STROOP_DURATION_MS);
@@ -781,7 +944,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   const stroopStatsRef = useRef({ score: 0, correct: 0, attempts: 0 });
   stroopStatsRef.current = { score: stroopScore, correct: stroopCorrect, attempts: stroopAttempts };
 
-  // Independent 30s countdown — depends ONLY on stroopPhase (fixes timer freeze!)
   useEffect(() => {
     if (stroopPhase !== 'playing') return;
     const id = window.setInterval(() => {
@@ -861,7 +1023,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
     [stroopPhase, stroopInkIdx, nextStroopPrompt]
   );
 
-  // Keyboard shortcuts for Stroop (1-4 or R/B/G/A)
   useEffect(() => {
     if (activeGame !== 'stroop' || stroopPhase !== 'playing') return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -876,7 +1037,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   }, [activeGame, stroopPhase, handleStroopAnswer]);
 
   // =========================================================================
-  // GAME 6: PATTERN MATRIX RECALL (FIXED: timer cleanup + no duplicate repeats)
+  // GAME 6 (MIND): PATTERN MATRIX RECALL
   // =========================================================================
   const [memLevel, setMemLevel] = useState(1);
   const [memPhase, setMemPhase] = useState<'idle' | 'showing' | 'input' | 'levelup' | 'wrong'>('idle');
@@ -972,7 +1133,152 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
     }
   };
 
-  // Switch active game cleanly (pauses running timers / cleans up Pattern Matrix timeouts)
+  // =========================================================================
+  // GAME 7 (ABILITY): VELOCITY REFLEX TEST (5-TRIAL REACTION SPEED)
+  // =========================================================================
+  const [reactPhase, setReactPhase] = useState<'idle' | 'waiting' | 'ready' | 'early' | 'result' | 'finished'>('idle');
+  const [reactTimes, setReactTimes] = useState<number[]>([]);
+  const [reactLastMs, setReactLastMs] = useState<number | null>(null);
+  const reactTimerRef = useRef<number | null>(null);
+  const reactReadyAtRef = useRef<number>(0);
+
+  const clearReactTimer = useCallback(() => {
+    if (reactTimerRef.current !== null) {
+      window.clearTimeout(reactTimerRef.current);
+      reactTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearReactTimer();
+  }, [clearReactTimer]);
+
+  const queueNextReactTrial = useCallback(() => {
+    clearReactTimer();
+    setReactPhase('waiting');
+    const delayMs = randInt(1350, 3400);
+    reactTimerRef.current = window.setTimeout(() => {
+      reactReadyAtRef.current = performance.now();
+      setReactPhase('ready');
+      playGameTone('tile', mutedRef.current, 6);
+    }, delayMs);
+  }, [clearReactTimer]);
+
+  const startReactionSuite = () => {
+    setReactTimes([]);
+    setReactLastMs(null);
+    queueNextReactTrial();
+  };
+
+  const handleReactionTap = useCallback(() => {
+    if (reactPhase === 'idle' || reactPhase === 'finished') {
+      setReactTimes([]);
+      setReactLastMs(null);
+      queueNextReactTrial();
+      return;
+    }
+    if (reactPhase === 'waiting') {
+      clearReactTimer();
+      setReactPhase('early');
+      playGameTone('wrong', mutedRef.current);
+      return;
+    }
+    if (reactPhase === 'early' || reactPhase === 'result') {
+      queueNextReactTrial();
+      return;
+    }
+    if (reactPhase === 'ready') {
+      const ms = Math.max(95, Math.round(performance.now() - reactReadyAtRef.current));
+      setReactLastMs(ms);
+      const nextTimes = [...reactTimes, ms];
+      setReactTimes(nextTimes);
+      playGameTone('correct', mutedRef.current);
+
+      if (nextTimes.length >= REACTION_TRIALS) {
+        const avg = Math.round(nextTimes.reduce((acc, v) => acc + v, 0) / nextTimes.length);
+        const fastest = Math.min(...nextTimes);
+        const pts = avg < 240 ? 90 : avg < 300 ? 70 : 50;
+        setReactPhase('finished');
+        playGameTone('finish', mutedRef.current);
+        onUpdateScoresRef.current((prev) => ({
+          ...prev,
+          reactionBestMs: prev.reactionBestMs ? Math.min(prev.reactionBestMs, fastest) : fastest,
+          totalPulse: prev.totalPulse + pts,
+        }));
+        onNotifyRef.current(`Velocity Reflex average: ${avg}ms (best ${fastest}ms) · +${pts} pts.`);
+      } else {
+        setReactPhase('result');
+      }
+    }
+  }, [reactPhase, reactTimes, clearReactTimer, queueNextReactTrial]);
+
+  useEffect(() => {
+    if (activeGame !== 'reaction') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        handleReactionTap();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeGame, handleReactionTap]);
+
+  // =========================================================================
+  // GAME 8 (ABILITY): NUMBER SEQUENCE IQ (FLUID PATTERN APTITUDE)
+  // =========================================================================
+  const [seqQuestion, setSeqQuestion] = useState<SequenceQuestion>(() => generateSequenceQuestion());
+  const [seqSelected, setSeqSelected] = useState<number | null>(null);
+  const [seqCorrect, setSeqCorrect] = useState(0);
+  const [seqAnswered, setSeqAnswered] = useState(0);
+  const [seqStreak, setSeqStreak] = useState(0);
+
+  const handleSeqChoice = useCallback(
+    (choice: number) => {
+      if (seqSelected !== null) return;
+      setSeqSelected(choice);
+      setSeqAnswered((n) => n + 1);
+      if (choice === seqQuestion.answer) {
+        setSeqCorrect((c) => c + 1);
+        setSeqStreak((s) => s + 1);
+        playGameTone('correct', mutedRef.current);
+        onUpdateScoresRef.current((prev) => ({
+          ...prev,
+          sequenceSolved: (prev.sequenceSolved ?? 0) + 1,
+          totalPulse: prev.totalPulse + 60,
+        }));
+        onNotifyRef.current('Pattern cracked! +60 FocusX Cognitive points.');
+      } else {
+        setSeqStreak(0);
+        playGameTone('wrong', mutedRef.current);
+      }
+    },
+    [seqSelected, seqQuestion.answer]
+  );
+
+  const nextSeqQuestion = useCallback(() => {
+    setSeqQuestion((prev) => generateSequenceQuestion(prev.key));
+    setSeqSelected(null);
+  }, []);
+
+  useEffect(() => {
+    if (activeGame !== 'sequence') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (seqSelected === null) {
+        if (['1', '2', '3', '4'].includes(e.key)) {
+          const val = seqQuestion.options[Number(e.key) - 1];
+          if (val !== undefined) handleSeqChoice(val);
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        nextSeqQuestion();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeGame, seqSelected, seqQuestion.options, handleSeqChoice, nextSeqQuestion]);
+
+  // Switch active game cleanly (pauses timers & cleans up Pattern Matrix / Reflex timeouts)
   const selectGame = (gameId: BrainGameId, shouldScroll = false) => {
     if (gameId !== activeGame) {
       if (sprintPhase === 'playing') {
@@ -991,6 +1297,10 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
         setMemLitTile(null);
         setMemPhase('idle');
       }
+      if (reactPhase === 'waiting' || reactPhase === 'ready') {
+        clearReactTimer();
+        setReactPhase('idle');
+      }
       setActiveGame(gameId);
     }
     if (shouldScroll) {
@@ -998,28 +1308,47 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
     }
   };
 
-  // Derived metrics for Cognitive Vitals Radar & Catalog Cards
+  // Switch section at top -> immediately opens first game of that section
+  const selectSection = (sectionId: GameSectionId) => {
+    const firstInSection = GAME_META.find((g) => g.section === sectionId);
+    if (firstInSection && activeSection !== sectionId) {
+      selectGame(firstInSection.id);
+    }
+  };
+
+  // Derived metrics for Cognitive Vitals Radar (4 exact pillars: Maths, Logic, Mind, Ability)
   const sprintBest = scores.mathSprintBest ?? 0;
   const sprintHighQpm = scores.mathSprintHighQpm ?? 0;
   const sylSolved = scores.syllogismSolved ?? 0;
+  const reactionBest = scores.reactionBestMs ?? 0;
+  const seqSolved = scores.sequenceSolved ?? 0;
 
   const radarData = [
     {
-      metric: 'Speed',
+      metric: 'Maths',
+      score: Math.min(99, 72 + Math.round((scores.math24 + sprintBest) / 35) + Math.min(10, Math.round(sprintHighQpm * 0.4))),
+    },
+    {
+      metric: 'Logic',
+      score: Math.min(99, 70 + (scores.logicSolved + sylSolved) * 2),
+    },
+    {
+      metric: 'Mind',
+      score: Math.min(
+        99,
+        Math.round(64 + scores.memoryBestLevel * 4 + (1000 - Math.min(900, scores.stroopBestMs)) / 40)
+      ),
+    },
+    {
+      metric: 'Ability',
       score: Math.min(
         99,
         Math.round(
           68 +
-            (1000 - Math.min(900, scores.stroopBestMs)) / 30 +
-            Math.min(18, sprintHighQpm * 0.7)
+            seqSolved * 3 +
+            (reactionBest > 0 ? Math.max(0, Math.round((420 - reactionBest) / 10)) : 8)
         )
       ),
-    },
-    { metric: 'Memory', score: Math.min(99, 64 + scores.memoryBestLevel * 5) },
-    { metric: 'Logic', score: Math.min(99, 70 + (scores.logicSolved + sylSolved) * 2) },
-    {
-      metric: 'Math',
-      score: Math.min(99, 72 + Math.round((scores.math24 + sprintBest) / 35)),
     },
   ];
 
@@ -1037,12 +1366,18 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
         return `Best: ${scores.stroopBestMs}ms · High ${scores.stroopHigh}`;
       case 'memory':
         return `Best Level ${scores.memoryBestLevel}`;
+      case 'reaction':
+        return reactionBest > 0 ? `Best Reflex: ${reactionBest}ms` : '5-Trial Reaction Index';
+      case 'sequence':
+        return seqSolved > 0 ? `${seqSolved} patterns solved` : 'Endless Aptitude Series';
     }
   };
 
-  const visibleCatalog = GAME_META.filter(
-    (g) => categoryFilter === 'all' || g.category === categoryFilter
-  );
+  const gamesInActiveSection = GAME_META.filter((g) => g.section === activeSection);
+  const sectionsToDisplay =
+    categoryFilter === 'all'
+      ? GAME_SECTIONS
+      : GAME_SECTIONS.filter((sec) => sec.id === categoryFilter);
 
   const sprintSecsDisplay = (sprintMsLeft / 1000).toFixed(sprintMsLeft < 10000 ? 1 : 0);
   const sprintPct = Math.max(0, Math.min(100, (sprintMsLeft / SPRINT_DURATION_MS) * 100));
@@ -1056,6 +1391,12 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   const stroopAccuracy =
     stroopAttempts > 0 ? Math.round((stroopCorrect / stroopAttempts) * 100) : 100;
 
+  const reactAvgMs =
+    reactTimes.length > 0
+      ? Math.round(reactTimes.reduce((acc, v) => acc + v, 0) / reactTimes.length)
+      : null;
+  const reactFastestMs = reactTimes.length > 0 ? Math.min(...reactTimes) : null;
+
   return (
     <motion.div
       variants={staggerContainer}
@@ -1067,10 +1408,10 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
       <motion.div variants={flowItem} className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-            Mind & Logic Games
+            Mind &amp; Logic Games
           </h1>
           <p className="text-sm text-[#574146] dark:text-[#B5A8B2] mt-1">
-            Six focused cognitive drills with live timers, instant feedback, and unique arena emblems.
+            Train across four dedicated arenas — Maths, Logic, Mind, and Ability — each with custom emblems.
           </p>
         </div>
 
@@ -1082,14 +1423,18 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
             title={muted ? 'Unmute game sounds' : 'Mute game sounds'}
             className="fx-card px-3 py-2 rounded-xl flex items-center gap-1.5 text-[#574146] dark:text-[#C4B7C1] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3] cursor-pointer whitespace-nowrap"
           >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#006948] dark:text-[#6EE7B7]" />}
+            {muted ? (
+              <VolumeX className="w-4 h-4" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-[#006948] dark:text-[#6EE7B7]" />
+            )}
             <span className="font-sans font-semibold">{muted ? 'Muted' : 'Sound On'}</span>
           </button>
 
           <div className="fx-card px-3.5 py-2 rounded-xl flex items-center gap-2 whitespace-nowrap">
             <Flame className="w-4 h-4 text-[#A3265B] dark:text-[#FFB1C6]" />
             <span className="font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-              {Math.max(scores.math24Streak, sprintBestStreak)}x combo
+              {Math.max(scores.math24Streak, sprintBestStreak, seqStreak)}x combo
             </span>
           </div>
 
@@ -1102,42 +1447,64 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
         </div>
       </motion.div>
 
-      {/* 6-Game Arena Switcher with Unique Bespoke Logo per Game */}
-      <motion.div variants={flowItem}>
-        <div
-          role="tablist"
-          aria-label="Select cognitive game"
-          className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-[#F3E7EE]/85 dark:bg-[#221D2A]/90 border border-[#EAE0E5] dark:border-[#322C3C]"
-        >
-          {GAME_META.map((game) => {
-            const active = activeGame === game.id;
-            return (
-              <button
-                key={game.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => selectGame(game.id)}
-                className={`relative flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  active
-                    ? 'text-[#1F1A1E] dark:text-[#F5EFF3]'
-                    : 'text-[#574146] dark:text-[#B5A8B2] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="games-arena-active-tab"
-                    transition={FLOW_SPRING}
-                    className="absolute inset-0 rounded-xl bg-white dark:bg-[#312A3D] shadow-xs border border-[#EAE0E5] dark:border-[#433A52]"
-                  />
-                )}
-                <span className="relative z-10 flex items-center gap-2">
+      {/* Two-Tier Arena Switcher: 4 Primary Sections (Maths · Logic · Mind · Ability) + Games inside Section */}
+      <motion.div variants={flowItem} className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Primary Section Selector */}
+          <div
+            role="tablist"
+            aria-label="Game section"
+            className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-[#F3E7EE]/90 dark:bg-[#221D2A]/90 border border-[#EAE0E5] dark:border-[#322C3C]"
+          >
+            {GAME_SECTIONS.map((sec) => {
+              const isSelected = activeSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => selectSection(sec.id)}
+                  className={`relative px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'text-white dark:text-[#1A0814]'
+                      : 'text-[#574146] dark:text-[#B5A8B2] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
+                  }`}
+                >
+                  {isSelected && (
+                    <motion.span
+                      layoutId="games-primary-section-tab"
+                      transition={FLOW_SPRING}
+                      className="absolute inset-0 rounded-xl bg-[#A3265B] dark:bg-[#F56498] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10">{sec.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Active Section's Games with Unique Logos */}
+          <div className="flex flex-wrap items-center gap-2">
+            {gamesInActiveSection.map((game) => {
+              const active = activeGame === game.id;
+              return (
+                <button
+                  key={game.id}
+                  type="button"
+                  onClick={() => selectGame(game.id)}
+                  className={`relative flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-white dark:bg-[#312A3D] text-[#1F1A1E] dark:text-[#F5EFF3] border-[#A3265B]/50 dark:border-[#F56498]/60 shadow-xs'
+                      : 'bg-white/60 dark:bg-[#221D2A]/60 text-[#574146] dark:text-[#B5A8B2] border-[#EAE0E5] dark:border-[#322C3C] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
+                  }`}
+                >
                   <GameLogo gameId={game.id} size="xs" />
                   <span>{game.shortLabel}</span>
-                </span>
-              </button>
-            );
-          })}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </motion.div>
 
@@ -1149,7 +1516,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
       >
         <AnimatePresence mode="wait" initial={false}>
           {/* ==============================================================
-              1. 60s MIXED MATH SPRINT (+ − × ÷)
+              1. MATHS — 60s MIXED MATH SPRINT (ALWAYS MIXED + − × ÷)
              ============================================================== */}
           {activeGame === 'mathSprint' && (
             <motion.div
@@ -1160,61 +1527,30 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
               transition={{ duration: 0.2, ease: FLOW_EASE }}
               className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-stretch"
             >
-              {/* Left Control & Stats Column */}
+              {/* Left Control & Live Breakdown Column */}
               <div className="lg:col-span-4 flex flex-col justify-between gap-4">
                 <div className="flex items-start gap-3.5">
                   <GameLogo gameId="mathSprint" size="lg" />
                   <div>
                     <span className="text-xs font-semibold text-[#006948] dark:text-[#6EE7B7]">
-                      1-Minute Arithmetic Sprint
+                      Maths · 1-Minute Mixed Sprint
                     </span>
                     <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5 leading-tight">
                       60s Math Sprint
                     </h2>
                     <p className="text-xs text-[#574146] dark:text-[#B5A8B2] mt-1 leading-relaxed">
-                      Solve mixed addition, subtraction, multiplication, and exact integer division in 60 seconds.
+                      Every round mixes <strong>+</strong>, <strong>−</strong>, <strong>×</strong>, and exact <strong>÷</strong> automatically for full-spectrum speed calculation.
                     </p>
                   </div>
                 </div>
 
-                {/* Operation Mix Selector */}
+                {/* Difficulty & Auto-Check Controls (No operation variety split — strictly mixed!) */}
                 <div className="bg-white dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] p-3.5 rounded-2xl flex flex-col gap-3">
-                  <div className="flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-[#8A7177] font-medium">Operations</span>
-                      <span className="font-mono font-semibold text-[#006948] dark:text-[#6EE7B7]">
-                        {sprintMix === 'mixed' ? '+ − × ÷' : sprintMix === 'addsub' ? '+ & −' : '× & ÷'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { id: 'mixed', label: '+ − × ÷' },
-                          { id: 'addsub', label: '+ & −' },
-                          { id: 'muldiv', label: '× & ÷' },
-                        ] as const
-                      ).map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setSprintMix(opt.id);
-                            if (sprintPhase === 'playing') {
-                              startMathSprint(opt.id, sprintDiff);
-                            } else {
-                              setSprintQuestion(generateSprintQuestion(opt.id, sprintDiff));
-                            }
-                          }}
-                          className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-                            sprintMix === opt.id
-                              ? 'bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116]'
-                              : 'bg-[#FCF1F6] dark:bg-[#1B1722] text-[#574146] dark:text-[#B5A8B2] hover:text-[#1F1A1E]'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="flex items-center justify-between text-xs pb-2 border-b border-[#EAE0E5] dark:border-[#342D3E]">
+                    <span className="text-[#8A7177] font-medium">Operation Mode</span>
+                    <span className="font-mono font-bold text-[#006948] dark:text-[#6EE7B7]">
+                      Mixed (+ − × ÷)
+                    </span>
                   </div>
 
                   <div className="flex flex-col gap-1.5">
@@ -1232,14 +1568,14 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                           onClick={() => {
                             setSprintDiff(lvl);
                             if (sprintPhase === 'playing') {
-                              startMathSprint(sprintMix, lvl);
+                              startMathSprint(lvl);
                             } else {
-                              setSprintQuestion(generateSprintQuestion(sprintMix, lvl));
+                              setSprintQuestion(generateMixedSprintQuestion(lvl));
                             }
                           }}
                           className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
                             sprintDiff === lvl
-                              ? 'bg-[#A3265B] text-white dark:bg-[#F56498] dark:text-[#1A0814]'
+                              ? 'bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116]'
                               : 'bg-[#FCF1F6] dark:bg-[#1B1722] text-[#574146] dark:text-[#B5A8B2] hover:text-[#1F1A1E]'
                           }`}
                         >
@@ -1249,7 +1585,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                     </div>
                   </div>
 
-                  <label className="flex items-center justify-between gap-2 pt-1 border-t border-[#EAE0E5] dark:border-[#342D3E] text-xs cursor-pointer select-none">
+                  <label className="flex items-center justify-between gap-2 pt-2 border-t border-[#EAE0E5] dark:border-[#342D3E] text-xs cursor-pointer select-none">
                     <span className="text-[#574146] dark:text-[#C4B7C1] font-medium">
                       Instant auto-check
                     </span>
@@ -1262,7 +1598,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   </label>
                 </div>
 
-                {/* Live Operation Counter Breakdown */}
+                {/* Live Mixed Operation Counter Breakdown */}
                 <div className="grid grid-cols-4 gap-2 font-mono tabular-nums">
                   {(['+', '−', '×', '÷'] as const).map((op) => (
                     <div
@@ -1334,10 +1670,9 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   </div>
                 </div>
 
-                {/* Idle / Playing / Finished Center Stage */}
                 {sprintPhase === 'idle' && (
                   <div className="flex-1 flex flex-col items-center justify-center text-center py-8 gap-5">
-                    <div className="flex items-center gap-3 font-mono text-2xl sm:text-3xl font-bold text-[#574146] dark:text-[#C4B7C1] select-none">
+                    <div className="flex items-center gap-3 font-mono text-2xl sm:text-3xl font-bold select-none">
                       <span className="px-3.5 py-2 rounded-xl bg-[#ECFDF5] dark:bg-[#133A2E] text-[#059669] dark:text-[#6EE7B7]">+</span>
                       <span className="px-3.5 py-2 rounded-xl bg-[#FEF3C7] dark:bg-[#3F2E14] text-[#D97706] dark:text-[#FDE68A]">−</span>
                       <span className="px-3.5 py-2 rounded-xl bg-[#FCE7F3] dark:bg-[#3F1930] text-[#BE185D] dark:text-[#F9A8D4]">×</span>
@@ -1345,10 +1680,10 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                     </div>
                     <div className="max-w-md">
                       <h3 className="font-display text-xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                        Ready for a 1-Minute Mental Math Sprint?
+                        1-Minute Mixed Arithmetic Challenge
                       </h3>
                       <p className="text-xs text-[#574146] dark:text-[#B5A8B2] mt-1.5 leading-relaxed">
-                        Type answers with your keyboard or tap the keypad. Build streaks of 5, 10, and 15 for up to <strong>4×</strong> combo points.
+                        Addition, subtraction, multiplication, and exact division rotate seamlessly. Chain streaks of 5, 10, and 15 for up to <strong>4×</strong> combo points.
                       </p>
                     </div>
                     <motion.button
@@ -1366,7 +1701,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
 
                 {sprintPhase === 'playing' && (
                   <div className="flex flex-col gap-5">
-                    {/* Problem Equation Stage */}
                     <div
                       className={`rounded-2xl border px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 transition-colors duration-150 ${
                         sprintFlash === 'correct'
@@ -1413,7 +1747,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                       </div>
                     </div>
 
-                    {/* Tactile On-Screen Keypad */}
                     <div className="grid grid-cols-4 gap-2">
                       {['7', '8', '9', 'BACK', '4', '5', '6', 'CLEAR', '1', '2', '3', 'SUBMIT'].map(
                         (btn) => {
@@ -1487,7 +1820,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   <div className="flex-1 flex flex-col items-center justify-center text-center py-4 gap-5">
                     <div>
                       <span className="text-xs font-bold uppercase tracking-wider text-[#006948] dark:text-[#6EE7B7]">
-                        {sprintNewRecord ? 'New Personal Best!' : '1-Minute Sprint Complete'}
+                        {sprintNewRecord ? 'New Personal Best!' : '1-Minute Mixed Sprint Complete'}
                       </span>
                       <h3 className="font-display text-3xl sm:text-4xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-1 tabular-nums">
                         {sprintScore} pts
@@ -1532,7 +1865,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
           )}
 
           {/* ==============================================================
-              2. 24-MATH BLITZ (FIXED)
+              2. MATHS — 24-MATH BLITZ
              ============================================================== */}
           {activeGame === 'math24' && (
             <motion.div
@@ -1548,7 +1881,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   <GameLogo gameId="math24" size="lg" />
                   <div>
                     <span className="text-xs font-semibold text-[#A3265B] dark:text-[#FFB1C6]">
-                      Target Expression Challenge
+                      Maths · Target Expression
                     </span>
                     <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5">
                       24-Math Blitz
@@ -1669,7 +2002,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   )}
                 </AnimatePresence>
 
-                {/* Expression Display */}
                 <div className="bg-[#FCF1F6] dark:bg-[#18141E] border border-[#EAE0E5] dark:border-[#312B3A] rounded-xl px-5 py-4 min-h-[68px] flex items-center justify-between gap-3">
                   <div className="font-mono text-2xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3] flex flex-wrap items-center gap-1.5">
                     {formulaTokens.length === 0 ? (
@@ -1709,7 +2041,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   )}
                 </div>
 
-                {/* Digits & Operators */}
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-[#8A7177]">
@@ -1817,7 +2148,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
           )}
 
           {/* ==============================================================
-              3. KNIGHTS & KNAVES LOGIC DEDUCTION
+              3. LOGIC — KNIGHTS & KNAVES
              ============================================================== */}
           {activeGame === 'knights' && (
             <motion.div
@@ -1833,7 +2164,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   <GameLogo gameId="knights" size="md" />
                   <div>
                     <span className="text-xs font-semibold text-[#1D4ED8] dark:text-[#93C5FD]">
-                      Knights &amp; Knaves · Case {logicIdx + 1} of {LOGIC_PUZZLES.length}
+                      Logic · Case {logicIdx + 1} of {LOGIC_PUZZLES.length}
                     </span>
                     <h2 className="font-display text-2xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5">
                       {currentLogic.title}
@@ -1920,7 +2251,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
           )}
 
           {/* ==============================================================
-              4. SYLLOGISM VERIFIER (BRAND NEW REAL GAME)
+              4. LOGIC — SYLLOGISM VERIFIER
              ============================================================== */}
           {activeGame === 'syllogism' && (
             <motion.div
@@ -1936,7 +2267,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                   <GameLogo gameId="syllogism" size="md" />
                   <div>
                     <span className="text-xs font-semibold text-[#6D28D9] dark:text-[#C4B5FD]">
-                      Syllogism Verifier · Case {sylIdx + 1} of {SYLLOGISM_PUZZLES.length}
+                      Logic · Syllogism {sylIdx + 1} of {SYLLOGISM_PUZZLES.length}
                     </span>
                     <h2 className="font-display text-2xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5">
                       {currentSyl.topic}
@@ -2054,7 +2385,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
           )}
 
           {/* ==============================================================
-              5. STROOP COLOR REFLEX (FIXED TIMER + SUMMARY + KEYBOARD)
+              5. MIND — STROOP COLOR REFLEX
              ============================================================== */}
           {activeGame === 'stroop' && (
             <motion.div
@@ -2068,7 +2399,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
               <div className="flex flex-col items-center gap-2">
                 <GameLogo gameId="stroop" size="lg" />
                 <span className="text-xs font-semibold text-[#DC2626] dark:text-[#FCA5A5]">
-                  Selective Attention Sprint
+                  Mind · Selective Attention Sprint
                 </span>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
                   Stroop Color Reflex
@@ -2196,7 +2527,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
           )}
 
           {/* ==============================================================
-              6. PATTERN MATRIX RECALL (FIXED TIMERS + NO CONSECUTIVE DUPES)
+              6. MIND — PATTERN MATRIX RECALL
              ============================================================== */}
           {activeGame === 'memory' && (
             <motion.div
@@ -2210,7 +2541,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
               <div className="flex flex-col items-center gap-1.5">
                 <GameLogo gameId="memory" size="lg" />
                 <span className="text-xs font-semibold text-[#0F766E] dark:text-[#5EEAD4]">
-                  Spatial Working Memory
+                  Mind · Spatial Working Memory
                 </span>
                 <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
                   Pattern Matrix Recall
@@ -2242,7 +2573,6 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                 </span>
               </div>
 
-              {/* Step Progress Dots */}
               {memSequence.length > 0 && (
                 <div className="flex items-center gap-1.5" aria-label="Sequence progress">
                   {memSequence.map((_, i) => (
@@ -2305,67 +2635,359 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
               )}
             </motion.div>
           )}
+
+          {/* ==============================================================
+              7. ABILITY — VELOCITY REFLEX TEST (NEW!)
+             ============================================================== */}
+          {activeGame === 'reaction' && (
+            <motion.div
+              key="arena-reaction"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: FLOW_EASE }}
+              className="max-w-xl mx-auto flex flex-col items-center text-center gap-5 py-2"
+            >
+              <div className="flex flex-col items-center gap-1.5">
+                <GameLogo gameId="reaction" size="lg" />
+                <span className="text-xs font-semibold text-[#EA580C] dark:text-[#FDBA74]">
+                  Ability · Processing &amp; Psychomotor Speed
+                </span>
+                <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                  Velocity Reflex Test
+                </h2>
+                <p className="text-xs text-[#574146] dark:text-[#B5A8B2]">
+                  Complete 5 trials — click the pad or press <span className="font-mono font-semibold">Space</span> the instant it turns emerald green.
+                </p>
+              </div>
+
+              {/* 5 Trial Progress Indicators */}
+              <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-xs tabular-nums">
+                {Array.from({ length: REACTION_TRIALS }).map((_, idx) => {
+                  const val = reactTimes[idx];
+                  return (
+                    <div
+                      key={idx}
+                      className={`px-3 py-1.5 rounded-lg border ${
+                        val !== undefined
+                          ? 'bg-[#D1FAE5]/60 dark:bg-[#133A2E] border-[#059669]/40 text-[#065F46] dark:text-[#6EE7B7] font-bold'
+                          : idx === reactTimes.length && reactPhase !== 'idle' && reactPhase !== 'finished'
+                            ? 'bg-white dark:bg-[#2B2534] border-[#EA580C] text-[#EA580C] dark:text-[#FDBA74] font-semibold'
+                            : 'bg-white/70 dark:bg-[#221D2A] border-[#EAE0E5] dark:border-[#342D3E] text-[#8A7177]'
+                      }`}
+                    >
+                      {val !== undefined ? `${val}ms` : `T${idx + 1}`}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Main Interactive Reaction Pad */}
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.985 }}
+                onClick={handleReactionTap}
+                className={`w-full min-h-[210px] rounded-2xl border-2 px-6 py-8 flex flex-col items-center justify-center gap-3 cursor-pointer select-none transition-colors duration-150 shadow-sm ${
+                  reactPhase === 'ready'
+                    ? 'bg-[#059669] border-[#34D399] text-white'
+                    : reactPhase === 'waiting'
+                      ? 'bg-[#B91C1C] border-[#F87171] text-white'
+                      : reactPhase === 'early'
+                        ? 'bg-[#FEF3C7] dark:bg-[#451A03] border-[#D97706] text-[#92400E] dark:text-[#FDE68A]'
+                        : 'bg-white dark:bg-[#221D2A] border-[#EAE0E5] dark:border-[#322C3C] text-[#1F1A1E] dark:text-[#F5EFF3] hover:border-[#EA580C]/60'
+                }`}
+              >
+                {reactPhase === 'idle' && (
+                  <>
+                    <Gauge className="w-9 h-9 text-[#EA580C] dark:text-[#FDBA74]" />
+                    <div className="font-display text-xl font-bold">Tap or Press Space to Begin</div>
+                    <div className="text-xs text-[#574146] dark:text-[#B5A8B2]">
+                      {reactionBest > 0 ? `Your all-time fastest reflex: ${reactionBest}ms` : '5 quick reaction trials · measured in ms'}
+                    </div>
+                  </>
+                )}
+
+                {reactPhase === 'waiting' && (
+                  <>
+                    <div className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
+                      Wait for Emerald Green...
+                    </div>
+                    <div className="text-xs opacity-85">Do not click early!</div>
+                  </>
+                )}
+
+                {reactPhase === 'ready' && (
+                  <>
+                    <Zap className="w-10 h-10 fill-current" />
+                    <div className="font-display text-3xl sm:text-4xl font-extrabold tracking-wide">
+                      CLICK NOW!
+                    </div>
+                  </>
+                )}
+
+                {reactPhase === 'early' && (
+                  <>
+                    <XCircle className="w-8 h-8" />
+                    <div className="font-display text-2xl font-bold">False Start — Too Soon!</div>
+                    <div className="text-xs font-semibold">Click or press Space to retry Trial {reactTimes.length + 1}</div>
+                  </>
+                )}
+
+                {reactPhase === 'result' && (
+                  <>
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[#006948] dark:text-[#6EE7B7]">
+                      Trial {reactTimes.length} of {REACTION_TRIALS}
+                    </span>
+                    <div className="font-display text-4xl font-bold tabular-nums">
+                      {reactLastMs} ms
+                    </div>
+                    <div className="text-xs text-[#574146] dark:text-[#B5A8B2]">
+                      Click or press Space for Trial {reactTimes.length + 1}
+                    </div>
+                  </>
+                )}
+
+                {reactPhase === 'finished' && (
+                  <>
+                    <span className="text-xs font-bold uppercase tracking-wider text-[#EA580C] dark:text-[#FDBA74]">
+                      {reactAvgMs !== null && reactAvgMs < 230
+                        ? 'Apex Reflex Tier'
+                        : reactAvgMs !== null && reactAvgMs < 290
+                          ? 'Sharp Cognitive Tier'
+                          : 'Steady Reflex Tier'}
+                    </span>
+                    <div className="font-display text-4xl font-bold tabular-nums">
+                      {reactAvgMs} ms avg
+                    </div>
+                    <div className="text-xs font-mono text-[#574146] dark:text-[#B5A8B2] tabular-nums">
+                      Fastest: {reactFastestMs}ms · All-time Best: {reactionBest || reactFastestMs}ms
+                    </div>
+                    <span className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold">
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      Run Another 5 Trials
+                    </span>
+                  </>
+                )}
+              </motion.button>
+            </motion.div>
+          )}
+
+          {/* ==============================================================
+              8. ABILITY — NUMBER SEQUENCE IQ (NEW!)
+             ============================================================== */}
+          {activeGame === 'sequence' && (
+            <motion.div
+              key="arena-sequence"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: FLOW_EASE }}
+              className="max-w-2xl mx-auto flex flex-col gap-5 py-1"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3.5">
+                  <GameLogo gameId="sequence" size="md" />
+                  <div>
+                    <span className="text-xs font-semibold text-[#0284C7] dark:text-[#7DD3FC]">
+                      Ability · {seqQuestion.tag}
+                    </span>
+                    <h2 className="font-display text-2xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5">
+                      Number Sequence IQ
+                    </h2>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+                  <span className="font-semibold text-[#0284C7] dark:text-[#7DD3FC]">
+                    {seqStreak}× streak
+                  </span>
+                  <span className="font-semibold text-[#006948] dark:text-[#6EE7B7]">
+                    {seqAnswered > 0 ? `${seqCorrect}/${seqAnswered} solved` : `${seqSolved} total`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Visual Term Progression Strip */}
+              <div className="bg-white dark:bg-[#221D2A] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl p-5 sm:p-6 flex flex-col gap-4 shadow-xs">
+                <div className="text-xs text-[#574146] dark:text-[#B5A8B2]">
+                  Identify the underlying rule and predict the missing next number in the sequence (keys <span className="font-mono font-semibold">1–4</span>):
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 font-mono tabular-nums">
+                  {seqQuestion.terms.map((num, idx) => (
+                    <motion.div
+                      key={`${seqQuestion.key}-${idx}`}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: idx * 0.04, duration: 0.16 }}
+                      className="h-16 rounded-xl bg-[#FCF1F6] dark:bg-[#191521] border border-[#EAE0E5] dark:border-[#342D3E] flex flex-col items-center justify-center"
+                    >
+                      <span className="text-[10px] text-[#8A7177]">n{idx + 1}</span>
+                      <span className="text-xl sm:text-2xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                        {num}
+                      </span>
+                    </motion.div>
+                  ))}
+
+                  <div
+                    className={`h-16 rounded-xl border-2 border-dashed flex flex-col items-center justify-center transition-colors ${
+                      seqSelected === seqQuestion.answer
+                        ? 'bg-[#D1FAE5] dark:bg-[#133A2E] border-[#059669] text-[#065F46] dark:text-[#6EE7B7]'
+                        : seqSelected !== null
+                          ? 'bg-[#FFDAD6] dark:bg-[#4A1C22] border-[#DC2626] text-[#93000A] dark:text-[#FCA5A5]'
+                          : 'bg-[#E0F2FE]/60 dark:bg-[#0C4A6E]/35 border-[#0284C7] text-[#0284C7] dark:text-[#7DD3FC]'
+                    }`}
+                  >
+                    <span className="text-[10px] opacity-80">next</span>
+                    <span className="text-xl sm:text-2xl font-extrabold">
+                      {seqSelected !== null ? seqQuestion.answer : '?'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4 Choice Buttons */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums">
+                {seqQuestion.options.map((opt, idx) => {
+                  const picked = seqSelected === opt;
+                  const isCorrect = opt === seqQuestion.answer;
+                  let style =
+                    'bg-white dark:bg-[#221D2A] border-[#EAE0E5] dark:border-[#322C3C] text-[#1F1A1E] dark:text-[#F5EFF3] hover:border-[#0284C7] dark:hover:border-[#7DD3FC]';
+                  if (seqSelected !== null) {
+                    if (isCorrect) {
+                      style =
+                        'bg-[#D1FAE5] dark:bg-[#133A2E] border-[#006948] text-[#065F46] dark:text-[#6EE7B7] font-bold';
+                    } else if (picked) {
+                      style =
+                        'bg-[#FFDAD6] dark:bg-[#4A1C22] border-[#BA1A1A] text-[#93000A] dark:text-[#FCA5A5]';
+                    } else {
+                      style =
+                        'bg-white/60 dark:bg-[#221D2A]/60 border-[#EAE0E5] dark:border-[#322C3C] text-[#8A7177] opacity-65';
+                    }
+                  }
+                  return (
+                    <motion.button
+                      key={opt}
+                      type="button"
+                      disabled={seqSelected !== null}
+                      whileHover={seqSelected === null ? { y: -2 } : undefined}
+                      whileTap={seqSelected === null ? { scale: 0.96 } : undefined}
+                      onClick={() => handleSeqChoice(opt)}
+                      className={`py-4 px-3 rounded-xl border text-center transition-colors cursor-pointer disabled:cursor-default flex flex-col items-center gap-0.5 ${style}`}
+                    >
+                      <span className="text-2xl font-bold">{opt}</span>
+                      <span className="text-[10px] opacity-65">Key {idx + 1}</span>
+                    </motion.button>
+                  );
+                })}
+              </div>
+
+              <AnimatePresence>
+                {seqSelected !== null && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2, ease: FLOW_EASE }}
+                    className="bg-white dark:bg-[#221D2A] border border-[#EAE0E5] dark:border-[#322C3C] rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                  >
+                    <p className="text-xs text-[#574146] dark:text-[#C4B7C1] leading-relaxed flex items-start gap-2">
+                      <Sparkles className="w-4 h-4 text-[#0284C7] dark:text-[#7DD3FC] shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Pattern Rule:</strong> {seqQuestion.rule}
+                      </span>
+                    </p>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.96 }}
+                      onClick={nextSeqQuestion}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white shrink-0 cursor-pointer whitespace-nowrap"
+                    >
+                      Next Sequence →
+                    </motion.button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </motion.div>
+          )}
         </AnimatePresence>
       </motion.section>
 
-      {/* Bottom Split: 6-Game Catalog with Unique Logos (8 cols) + Cognitive Vitals Radar & Leaderboard (4 cols) */}
+      {/* Bottom Split: Sectioned Exercise Catalog (Maths · Logic · Mind · Ability) + Cognitive Vitals Radar & Leaderboard */}
       <motion.div variants={flowItem} className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        <div className="xl:col-span-8 flex flex-col gap-4">
+        <div className="xl:col-span-8 flex flex-col gap-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-              Exercise Catalog
+              Game Sections
             </h2>
             <SegmentedControl
               layoutId="games-catalog-filter"
               value={categoryFilter}
               onChange={setCategoryFilter}
               options={[
-                { id: 'all', label: 'All (6)' },
-                { id: 'math', label: 'Math' },
+                { id: 'all', label: 'All (8)' },
+                { id: 'maths', label: 'Maths' },
                 { id: 'logic', label: 'Logic' },
-                { id: 'memory', label: 'Memory' },
-                { id: 'spatial', label: 'Spatial' },
+                { id: 'mind', label: 'Mind' },
+                { id: 'ability', label: 'Ability' },
               ]}
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-            {visibleCatalog.map((item) => {
-              const isCurrent = activeGame === item.id;
+          <div className="flex flex-col gap-6">
+            {sectionsToDisplay.map((sec) => {
+              const secGames = GAME_META.filter((g) => g.section === sec.id);
               return (
-                <motion.button
-                  key={item.id}
-                  type="button"
-                  whileHover={{ y: -3 }}
-                  whileTap={{ scale: 0.98 }}
-                  transition={FLOW_SPRING}
-                  onClick={() => selectGame(item.id, true)}
-                  className={`group text-left fx-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-h-[168px] transition-colors cursor-pointer ${
-                    isCurrent
-                      ? 'border-[#A3265B] dark:border-[#F56498] ring-1 ring-[#A3265B]/25 dark:ring-[#F56498]/30'
-                      : 'hover:border-[#A3265B]/50 dark:hover:border-[#F56498]/50'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <GameLogo gameId={item.id} size="md" />
-                    <span className="text-[11px] font-medium text-[#8A7177] dark:text-[#9D8F99] capitalize text-right">
-                      {item.category} · {item.subtitle}
+                <div key={sec.id} className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#EAE0E5] dark:border-[#322C3C] pb-1.5">
+                    <h3 className={`font-display text-sm font-bold uppercase tracking-wider ${sec.accent}`}>
+                      {sec.label}
+                    </h3>
+                    <span className="text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                      {sec.tagline}
                     </span>
                   </div>
 
-                  <div className="mt-3">
-                    <h3 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#A3265B] dark:group-hover:text-[#FFB1C6] transition-colors">
-                      {item.title}
-                    </h3>
-                    <div className="text-xs font-mono tabular-nums text-[#006948] dark:text-[#6EE7B7] font-medium mt-1">
-                      {getCatalogStat(item.id)}
-                    </div>
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {secGames.map((item) => {
+                      const isCurrent = activeGame === item.id;
+                      return (
+                        <motion.button
+                          key={item.id}
+                          type="button"
+                          whileHover={{ y: -3 }}
+                          whileTap={{ scale: 0.98 }}
+                          transition={FLOW_SPRING}
+                          onClick={() => selectGame(item.id, true)}
+                          className={`group text-left fx-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-h-[154px] transition-colors cursor-pointer ${
+                            isCurrent
+                              ? 'border-[#A3265B] dark:border-[#F56498] ring-1 ring-[#A3265B]/25 dark:ring-[#F56498]/30'
+                              : 'hover:border-[#A3265B]/50 dark:hover:border-[#F56498]/50'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <GameLogo gameId={item.id} size="md" />
+                            <span className="text-[11px] font-medium text-[#8A7177] dark:text-[#9D8F99] text-right">
+                              {sec.label} · {item.subtitle}
+                            </span>
+                          </div>
 
-                  <div className={`text-xs font-semibold mt-3 ${item.accentText}`}>
-                    {isCurrent ? 'Playing now ●' : 'Launch exercise →'}
+                          <div className="mt-3">
+                            <h4 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#A3265B] dark:group-hover:text-[#FFB1C6] transition-colors">
+                              {item.title}
+                            </h4>
+                            <div className="text-xs font-mono tabular-nums text-[#006948] dark:text-[#6EE7B7] font-medium mt-1">
+                              {getCatalogStat(item.id)}
+                            </div>
+                          </div>
+
+                          <div className={`text-xs font-semibold mt-3 ${item.accentText}`}>
+                            {isCurrent ? 'Active in arena ●' : 'Launch exercise →'}
+                          </div>
+                        </motion.button>
+                      );
+                    })}
                   </div>
-                </motion.button>
+                </div>
               );
             })}
           </div>
@@ -2379,7 +3001,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
                 Cognitive Vitals
               </h3>
               <span className="text-xs font-semibold text-[#006948] dark:text-[#6EE7B7]">
-                Live Profile
+                4-Pillar Profile
               </span>
             </div>
             <div className="w-full h-48">
