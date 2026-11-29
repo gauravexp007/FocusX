@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Command, Flame, Menu, Moon, Search, Sun, Timer } from 'lucide-react';
 import { SectionId } from '../types';
 import { ScholarAvatar } from './BookCoverArt';
-import { FLOW_EASE, FLOW_SPRING, FocusXMark } from './MotionPrimitives';
+import { FLOW_EASE, FocusXMark } from './MotionPrimitives';
 
 interface TopBarProps {
   studentName: string;
@@ -14,6 +14,7 @@ interface TopBarProps {
   onToggleMobileMenu: () => void;
   onQuickFocus: () => void;
   onOpenProfile: () => void;
+  onOpenStreak: () => void;
   onOpenCommandPalette: () => void;
   onGoHome: () => void;
   globalSearch: string;
@@ -44,6 +45,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleMobileMenu,
   onQuickFocus,
   onOpenProfile,
+  onOpenStreak,
   onOpenCommandPalette,
   onGoHome,
   globalSearch,
@@ -79,12 +81,10 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onGoHome}
-            className="group flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3265B] rounded-lg"
+            className="fx-logo-trigger group flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3265B] rounded-lg"
           >
-            <motion.span whileHover={{ rotate: -6, scale: 1.05 }} transition={FLOW_SPRING}>
-              <FocusXMark className="w-7 h-7" />
-            </motion.span>
-            <span className="font-display text-lg font-bold tracking-tight text-[#1F1A1E] dark:text-[#F5EFF3]">
+            <FocusXMark className="w-7 h-7" />
+            <span className="fx-lemon text-base sm:text-lg font-bold tracking-wide text-[#1F1A1E] dark:text-[#F5EFF3]">
               Focus<span className="text-[#006948] dark:text-[#6EE7B7]">X</span>
             </span>
           </button>
@@ -143,15 +143,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         </div>
 
-        {/* Zone 3: Streak + Animated Theme Switch + Focus CTA + Profile */}
+        {/* Zone 3: Streak Icon Only + Animated Theme Switch + Focus CTA + Profile */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <div
-            className="hidden sm:flex items-center gap-1.5 text-xs font-semibold text-[#92400E] dark:text-[#FCD34D] tabular-nums whitespace-nowrap"
-            title="Active study streak"
+          <motion.button
+            type="button"
+            whileTap={{ scale: 0.9 }}
+            onClick={onOpenStreak}
+            aria-label={`View monthly study streak (${streakDays} days)`}
+            title={`Monthly Streak (${streakDays} days) — click to preview`}
+            className="relative w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-br from-[#FFF7ED] to-[#FFE4E6] dark:from-[#331B12] dark:to-[#2E1624] border border-[#FDBA74]/60 dark:border-[#EA580C]/45 text-[#EA580C] dark:text-[#FBBF24] shadow-[0_2px_10px_-3px_rgba(234,88,12,0.45)] cursor-pointer shrink-0"
           >
-            <Flame className="w-4 h-4 text-[#D97706] dark:text-[#FBBF24]" />
-            <span>{streakDays}d streak</span>
-          </div>
+            <Flame className="w-[19px] h-[19px] fill-[#F97316]/35 dark:fill-[#FBBF24]/35 fx-flame-inner" />
+          </motion.button>
 
           <button
             type="button"

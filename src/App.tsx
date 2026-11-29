@@ -23,6 +23,7 @@ import {
   BookItem,
   BookShelf,
   FocusSessionLog,
+  FreestyleStroke,
   GameScores,
   HandwritingArtifact,
   HandwritingFontId,
@@ -36,9 +37,11 @@ import {
   UserPreferences,
 } from './types';
 import { ambientAudio } from './utils/ambientAudio';
+import { clearSharedNoteQueryParam, parseSharedNoteFromUrl } from './utils/noteSharing';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { CommandPalette } from './components/CommandPalette';
+import { StreakModal } from './components/StreakModal';
 import { FLOW_EASE } from './components/MotionPrimitives';
 import { OverviewSection } from './components/OverviewSection';
 import { FocusModeSection } from './components/FocusModeSection';
@@ -82,6 +85,8 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [streakModalOpen, setStreakModalOpen] = useState(false);
+  const [pendingSharedNote, setPendingSharedNote] = useState<StudyNote | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [isDark, setIsDark] = usePersistentState<boolean>('focusx_theme_dark', false);
 
@@ -100,6 +105,7 @@ export default function App() {
   const [hwFont, setHwFont] = useState<HandwritingFontId>('caveat');
   const [hwPaper, setHwPaper] = useState<PaperStyleId>('ruled');
   const [hwInk, setHwInk] = useState<InkColorId>('royal');
+  const [hwFreestyleStrokes, setHwFreestyleStrokes] = useState<FreestyleStroke[]>([]);
 
   // Shared Global Focus Timer State
   const [timerMode, setTimerMode] = useState<'focus' | 'break'>('focus');
@@ -133,6 +139,34 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Open shared FocusX study note link automatically on arrival
+  useEffect(() => {
+    const parsed = parseSharedNoteFromUrl();
+    if (!parsed) return;
+    if (parsed.sharedNote) {
+      const incoming = parsed.sharedNote;
+      setNotes((prev) => {
+        const exists = prev.some(
+          (n) => n.title === incoming.title && n.content === incoming.content
+        );
+        return exists ? prev : [incoming, ...prev];
+      });
+      setPendingSharedNote(incoming);
+      setActiveSection('notes');
+      showToast(`Opened shared study note: "${incoming.title}"`);
+      clearSharedNoteQueryParam();
+    } else if (parsed.noteId) {
+      const found = notes.find((n) => n.id === parsed.noteId);
+      if (found) {
+        setPendingSharedNote(found);
+        setActiveSection('notes');
+        showToast(`Opened shared study note: "${found.title}"`);
+      }
+      clearSharedNoteQueryParam();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Sync dark mode class on <html>
@@ -432,13 +466,22 @@ export default function App() {
     );
   };
 
-  const handleAddNote = (newNote: Omit<StudyNote, 'id'>) => {
-    setNotes((prev) => [{ ...newNote, id: `note-${Date.now()}` }, ...prev]);
-    showToast(`Published "${newNote.title}" to Notes Explorer.`);
+  const handleIncrementNoteDownload = (noteId: string) => {
+    setNotes((prev) =>
+      prev.map((n) => (n.id === noteId ? { ...n, downloads: n.downloads + 1 } : n))
+    );
+  };
+
+  const handleAddNote = (newNote: Omit<StudyNote, 'id'>): StudyNote => {
+    const created: StudyNote = { ...newNote, id: `note-${Date.now()}` };
+    setNotes((prev) => [created, ...prev]);
+    showToast(`Published "${newNote.title}" — shareable link ready!`);
+    return created;
   };
 
   const handleSendNoteToHandwriting = (note: StudyNote) => {
     setHwText(note.content);
+    setHwFreestyleStrokes([]);
     handleNavigate('handwriting');
     showToast(`Loaded "${note.title}" into FocusX Handwriting Studio.`);
   };
@@ -448,6 +491,7 @@ export default function App() {
     setHwFont(art.font);
     setHwPaper(art.paper);
     setHwInk(art.ink);
+    setHwFreestyleStrokes(art.freestyleStrokes ?? []);
     handleNavigate('handwriting');
   };
 
@@ -463,6 +507,7 @@ export default function App() {
       font: hwFont,
       paper: hwPaper,
       ink: hwInk,
+      freestyleStrokes: hwFreestyleStrokes,
     };
     setArtifacts((prev) => [newArt, ...prev.slice(0, 7)]);
     showToast(`Saved "${title}" to your FocusX Handwriting Studio sheets.`);
@@ -495,6 +540,7 @@ export default function App() {
           onToggleMobileMenu={() => setMobileMenuOpen((o) => !o)}
           onQuickFocus={() => handleNavigate('focus')}
           onOpenProfile={() => handleNavigate('profile')}
+          onOpenStreak={() => setStreakModalOpen(true)}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onGoHome={() => handleNavigate('overview')}
           globalSearch={globalSearch}
@@ -639,8 +685,11 @@ export default function App() {
                   <NotesExplorerSection
                     notes={notes}
                     globalSearch={globalSearch}
+                    initialOpenNote={pendingSharedNote}
+                    onClearInitialOpenNote={() => setPendingSharedNote(null)}
                     onToggleSave={handleToggleSaveNote}
                     onToggleUpvote={handleToggleUpvoteNote}
+                    onIncrementDownload={handleIncrementNoteDownload}
                     onAddNote={handleAddNote}
                     onSendToHandwriting={handleSendNoteToHandwriting}
                     onNotify={showToast}
@@ -657,6 +706,8 @@ export default function App() {
                     onChangePaper={setHwPaper}
                     ink={hwInk}
                     onChangeInk={setHwInk}
+                    freestyleStrokes={hwFreestyleStrokes}
+                    onChangeFreestyleStrokes={setHwFreestyleStrokes}
                     artifacts={artifacts}
                     onLoadArtifact={handleOpenArtifact}
                     onSaveArtifact={handleSaveArtifact}
@@ -705,6 +756,14 @@ export default function App() {
           onToggleTimer={handleToggleTimer}
           onFocusTask={handleFocusOnTask}
           onSendNoteToHandwriting={handleSendNoteToHandwriting}
+        />
+
+        {/* Centered Monthly Study Streak Modal with Fire Animation */}
+        <StreakModal
+          open={streakModalOpen}
+          onClose={() => setStreakModalOpen(false)}
+          streakDays={14}
+          focusLogs={focusLogs}
         />
 
         {/* Subtle Toast Feedback */}

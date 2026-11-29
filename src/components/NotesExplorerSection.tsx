@@ -1,24 +1,32 @@
-import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Award,
   Bookmark,
   BookmarkCheck,
+  Check,
   Copy,
   Download,
+  FileCode2,
+  FileText,
+  FileUp,
   FolderOpen,
   Grid,
+  Link2,
   List,
   PenTool,
   Plus,
   Search,
+  Share2,
   Star,
   ThumbsUp,
   Upload,
   X,
 } from 'lucide-react';
 import { NoteField, NoteFormat, StudyNote } from '../types';
+import { buildShareableNoteUrl, downloadStudyNote } from '../utils/noteSharing';
 import { NotePreviewArt, ScholarAvatar } from './BookCoverArt';
+import { DownloadMenu } from './DownloadMenu';
 import {
   AnimatedModal,
   FLOW_SPRING,
@@ -30,9 +38,12 @@ import {
 interface NotesExplorerSectionProps {
   notes: StudyNote[];
   globalSearch: string;
+  initialOpenNote?: StudyNote | null;
+  onClearInitialOpenNote?: () => void;
   onToggleSave: (noteId: string) => void;
   onToggleUpvote: (noteId: string) => void;
-  onAddNote: (note: Omit<StudyNote, 'id'>) => void;
+  onIncrementDownload: (noteId: string) => void;
+  onAddNote: (note: Omit<StudyNote, 'id'>) => StudyNote;
   onSendToHandwriting: (note: StudyNote) => void;
   onNotify: (msg: string) => void;
 }
@@ -49,8 +60,11 @@ const TOP_CONTRIBUTORS = [
 export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   notes,
   globalSearch,
+  initialOpenNote,
+  onClearInitialOpenNote,
   onToggleSave,
   onToggleUpvote,
+  onIncrementDownload,
   onAddNote,
   onSendToHandwriting,
   onNotify,
@@ -62,6 +76,8 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   const [collectionFilter, setCollectionFilter] = useState<string | null>(null);
   const [localSearch, setLocalSearch] = useState('');
   const [activeNote, setActiveNote] = useState<StudyNote | null>(null);
+  const [shareNoteTarget, setShareNoteTarget] = useState<StudyNote | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [showUploadModal, setShowUploadModal] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
@@ -69,6 +85,14 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   const [newField, setNewField] = useState<NoteField>('STEM');
   const [newFormat, setNewFormat] = useState<NoteFormat>('Cornell Format');
   const [newContent, setNewContent] = useState('');
+  const fileUploadRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (initialOpenNote) {
+      setActiveNote(initialOpenNote);
+      onClearInitialOpenNote?.();
+    }
+  }, [initialOpenNote, onClearInitialOpenNote]);
 
   const effectiveSearch = (localSearch || globalSearch).trim().toLowerCase();
 
@@ -96,6 +120,49 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
     });
   }, [notes, selectedField, selectedFormat, sortBy, collectionFilter, effectiveSearch]);
 
+  const shareUrl = useMemo(
+    () => (shareNoteTarget ? buildShareableNoteUrl(shareNoteTarget) : ''),
+    [shareNoteTarget]
+  );
+
+  const handleOpenShare = (note: StudyNote) => {
+    const url = buildShareableNoteUrl(note);
+    setShareNoteTarget(note);
+    setCopiedLink(false);
+    navigator.clipboard?.writeText(url).then(() => {
+      setCopiedLink(true);
+      onNotify(`Shareable link copied for "${note.title}".`);
+    }).catch(() => {});
+  };
+
+  const handleCopyShareUrl = () => {
+    if (!shareUrl) return;
+    navigator.clipboard?.writeText(shareUrl).catch(() => {});
+    setCopiedLink(true);
+    onNotify('Shareable FocusX note link copied to clipboard.');
+  };
+
+  const handleDownloadNote = (note: StudyNote, format: 'md' | 'txt' = 'md') => {
+    downloadStudyNote(note, format);
+    onIncrementDownload(note.id);
+    onNotify(`Downloaded "${note.title}" as .${format}.`);
+  };
+
+  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      if (!newTitle.trim()) {
+        setNewTitle(file.name.replace(/\.(md|txt)$/i, ''));
+      }
+      setNewContent(text);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
   const handleUploadNote = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newContent.trim()) return;
@@ -106,7 +173,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
       Economics: 'econ',
       Humanities: 'calc',
     };
-    onAddNote({
+    const created = onAddNote({
       title: newTitle.trim(),
       subtitle: newSubtitle.trim() || 'Student-authored study synthesis.',
       field: newField,
@@ -128,7 +195,12 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
     setNewSubtitle('');
     setNewContent('');
     setShowUploadModal(false);
+    // Immediately offer the live shareable link for the newly uploaded note!
+    setShareNoteTarget(created);
+    setCopiedLink(false);
   };
+
+  const uploadedCount = notes.filter((n) => n.collection === 'My Uploads').length;
 
   return (
     <motion.div
@@ -144,7 +216,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
             Notes Explorer
           </h1>
           <p className="text-sm text-[#574146] dark:text-[#B5A8B2] mt-1">
-            Browse curated study guides, organize collections, and send any note straight to FocusX Handwriting Studio.
+            Upload, share live note links, download guides, or send any note straight to FocusX Handwriting Studio.
           </p>
         </div>
 
@@ -244,11 +316,11 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
       <motion.div variants={flowItem} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Guides */}
         <div className="lg:col-span-8 flex flex-col gap-4">
-          <div className="flex items-center justify-between text-xs text-[#8A7177] dark:text-[#9D8F99]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
             <span className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
               High-Yield Study Guides ({filteredNotes.length})
             </span>
-            <span>Click any card to read or convert to handwriting</span>
+            <span>Read, download, share link, or send to handwriting</span>
           </div>
 
           {filteredNotes.length === 0 ? (
@@ -277,14 +349,14 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
                   key={note.id}
                   whileHover={{ y: -3 }}
                   transition={FLOW_SPRING}
-                  className={`group fx-card hover:border-[#A3265B]/50 dark:hover:border-[#F56498]/50 rounded-2xl overflow-hidden transition-colors flex ${
+                  className={`group fx-card hover:border-[#A3265B]/50 dark:hover:border-[#F56498]/50 rounded-2xl transition-colors flex ${
                     viewMode === 'grid' ? 'flex-col' : 'flex-col sm:flex-row'
                   }`}
                 >
                   {viewMode === 'grid' && (
                     <div
                       onClick={() => setActiveNote(note)}
-                      className="cursor-pointer overflow-hidden"
+                      className="cursor-pointer overflow-hidden rounded-t-2xl"
                     >
                       <div className="transition-transform duration-300 group-hover:scale-[1.03]">
                         <NotePreviewArt variant={note.previewVariant} title={note.title} />
@@ -302,23 +374,59 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
                           {' · '}
                           {note.pages} pgs
                         </span>
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.8 }}
-                          onClick={() => onToggleSave(note.id)}
-                          aria-label={note.saved ? 'Remove bookmark' : 'Bookmark note'}
-                          className="p-1 text-[#8A7177] hover:text-[#A3265B] dark:hover:text-[#FFB1C6] cursor-pointer shrink-0"
-                        >
-                          {note.saved ? (
-                            <BookmarkCheck className="w-4 h-4 text-[#A3265B] dark:text-[#FFB1C6]" />
-                          ) : (
-                            <Bookmark className="w-4 h-4" />
-                          )}
-                        </motion.button>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.85 }}
+                            onClick={() => handleOpenShare(note)}
+                            aria-label="Share note link"
+                            title="Copy & preview shareable link"
+                            className="p-1.5 rounded-lg text-[#8A7177] hover:text-[#006782] dark:hover:text-[#7DD3FC] hover:bg-[#FCF1F6] dark:hover:bg-[#2A2334] cursor-pointer"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </motion.button>
+                          <DownloadMenu
+                            variant="icon"
+                            align="right"
+                            ariaLabel={`Download ${note.title}`}
+                            options={[
+                              {
+                                id: 'md',
+                                label: 'Markdown Study Note',
+                                ext: '.md',
+                                description: 'Formatted headings & bullets',
+                                icon: <FileCode2 className="w-3.5 h-3.5" />,
+                                onSelect: () => handleDownloadNote(note, 'md'),
+                              },
+                              {
+                                id: 'txt',
+                                label: 'Plain Text File',
+                                ext: '.txt',
+                                description: 'Universal clean text',
+                                icon: <FileText className="w-3.5 h-3.5" />,
+                                onSelect: () => handleDownloadNote(note, 'txt'),
+                              },
+                            ]}
+                          />
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.8 }}
+                            onClick={() => onToggleSave(note.id)}
+                            aria-label={note.saved ? 'Remove bookmark' : 'Bookmark note'}
+                            className="p-1.5 rounded-lg text-[#8A7177] hover:text-[#A3265B] dark:hover:text-[#FFB1C6] hover:bg-[#FCF1F6] dark:hover:bg-[#2A2334] cursor-pointer"
+                          >
+                            {note.saved ? (
+                              <BookmarkCheck className="w-3.5 h-3.5 text-[#A3265B] dark:text-[#FFB1C6]" />
+                            ) : (
+                              <Bookmark className="w-3.5 h-3.5" />
+                            )}
+                          </motion.button>
+                        </div>
                       </div>
 
                       <button
                         type="button"
+                        data-no-wobble="true"
                         onClick={() => setActiveNote(note)}
                         className="text-left mt-1 block w-full cursor-pointer"
                       >
@@ -340,7 +448,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2.5 shrink-0 font-mono tabular-nums">
+                      <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
                         <span className="inline-flex items-center gap-0.5 text-[#B45309] dark:text-[#FCD34D] font-semibold">
                           <Star className="w-3.5 h-3.5 fill-current" />
                           {note.rating.toFixed(1)}
@@ -377,6 +485,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
 
             <div className="flex flex-col gap-2 text-xs">
               {[
+                { key: 'My Uploads', label: 'My Uploaded Notes', count: uploadedCount },
                 { key: '__saved__', label: 'All Bookmarked Guides', count: notes.filter((n) => n.saved).length },
                 { key: 'Biochem Midterm II', label: 'Biochem Midterm II', count: notes.filter((n) => n.collection === 'Biochem Midterm II').length },
                 { key: 'Algorithm Interviews', label: 'Algorithm Interviews', count: notes.filter((n) => n.collection === 'Algorithm Interviews').length },
@@ -435,7 +544,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
         </aside>
       </motion.div>
 
-      {/* Animated Note Reader Modal */}
+      {/* Animated Note Reader Modal (with Share Link & Download .md/.txt) */}
       <AnimatedModal open={Boolean(activeNote)} onClose={() => setActiveNote(null)} maxWidthClass="max-w-2xl">
         {activeNote && (
           <div className="max-h-[85vh] flex flex-col">
@@ -473,14 +582,47 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.96 }}
+                  onClick={() => handleOpenShare(activeNote)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-[#241F2D] border border-[#EAE0E5] dark:border-[#342D3E] text-[#006782] dark:text-[#7DD3FC] cursor-pointer whitespace-nowrap"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  Share Link
+                </motion.button>
+                <DownloadMenu
+                  variant="subtle"
+                  align="right"
+                  direction="up"
+                  ariaLabel="Download study note"
+                  options={[
+                    {
+                      id: 'md',
+                      label: 'Markdown Study Note',
+                      ext: '.md',
+                      description: 'Formatted headings & bullets',
+                      icon: <FileCode2 className="w-3.5 h-3.5" />,
+                      onSelect: () => handleDownloadNote(activeNote, 'md'),
+                    },
+                    {
+                      id: 'txt',
+                      label: 'Plain Text File',
+                      ext: '.txt',
+                      description: 'Universal clean text',
+                      icon: <FileText className="w-3.5 h-3.5" />,
+                      onSelect: () => handleDownloadNote(activeNote, 'txt'),
+                    },
+                  ]}
+                />
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.96 }}
                   onClick={() => {
                     navigator.clipboard?.writeText(activeNote.content).catch(() => {});
                     onNotify('Copied study note text to clipboard.');
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-[#241F2D] border border-[#EAE0E5] dark:border-[#342D3E] text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-[#241F2D] border border-[#EAE0E5] dark:border-[#342D3E] text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer whitespace-nowrap"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  Copy Text
+                  Copy
                 </motion.button>
                 <motion.button
                   type="button"
@@ -490,10 +632,10 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
                     setActiveNote(null);
                     onSendToHandwriting(target);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] cursor-pointer whitespace-nowrap"
                 >
                   <PenTool className="w-3.5 h-3.5" />
-                  Open in Handwriting Studio
+                  Handwrite
                 </motion.button>
               </div>
             </div>
@@ -501,12 +643,102 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
         )}
       </AnimatedModal>
 
-      {/* Animated Upload Note Modal */}
+      {/* Shareable Link Modal */}
+      <AnimatedModal
+        open={Boolean(shareNoteTarget)}
+        onClose={() => setShareNoteTarget(null)}
+        maxWidthClass="max-w-lg"
+      >
+        {shareNoteTarget && (
+          <div className="p-5 sm:p-6 overflow-y-auto flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#006782] dark:text-[#7DD3FC]">
+                  <Link2 className="w-3.5 h-3.5" />
+                  FocusX Shareable Note Link
+                </span>
+                <h2 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5">
+                  {shareNoteTarget.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareNoteTarget(null)}
+                className="p-1.5 rounded-lg text-[#8A7177] hover:bg-[#F3E7EE] dark:hover:bg-[#2A2432] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#574146] dark:text-[#B5A8B2] leading-relaxed">
+              Anyone with this link can open, read, download, or convert this exact uploaded study note in FocusX.
+            </p>
+
+            <div className="flex items-center gap-2 bg-[#FCF1F6] dark:bg-[#191522] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl p-2">
+              <input
+                type="text"
+                readOnly
+                value={shareUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                aria-label="Shareable note URL"
+                className="flex-1 bg-transparent px-2 text-xs font-mono text-[#1F1A1E] dark:text-[#F5EFF3] outline-none truncate"
+              />
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.95 }}
+                onClick={handleCopyShareUrl}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap transition-colors ${
+                  copiedLink
+                    ? 'bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116]'
+                    : 'bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814]'
+                }`}
+              >
+                {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedLink ? 'Link Copied' : 'Copy Link'}
+              </motion.button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <DownloadMenu
+                variant="subtle"
+                align="left"
+                direction="up"
+                ariaLabel="Download shared note"
+                options={[
+                  {
+                    id: 'md',
+                    label: 'Markdown Study Note',
+                    ext: '.md',
+                    icon: <FileCode2 className="w-3.5 h-3.5" />,
+                    onSelect: () => handleDownloadNote(shareNoteTarget, 'md'),
+                  },
+                  {
+                    id: 'txt',
+                    label: 'Plain Text File',
+                    ext: '.txt',
+                    icon: <FileText className="w-3.5 h-3.5" />,
+                    onSelect: () => handleDownloadNote(shareNoteTarget, 'txt'),
+                  },
+                ]}
+              />
+              <button
+                type="button"
+                onClick={() => setShareNoteTarget(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#F3E7EE] dark:bg-[#26212E] text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+      </AnimatedModal>
+
+      {/* Animated Upload Note Modal (supports typing OR uploading .md/.txt file) */}
       <AnimatedModal open={showUploadModal} onClose={() => setShowUploadModal(false)} maxWidthClass="max-w-lg">
-        <div className="p-6 flex flex-col gap-4">
+        <div className="p-5 sm:p-6 overflow-y-auto flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-              Publish Study Note
+              Upload &amp; Share Study Note
             </h2>
             <button
               type="button"
@@ -516,6 +748,23 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+
+          <input
+            ref={fileUploadRef}
+            type="file"
+            accept=".md,.txt,text/plain,text/markdown"
+            onChange={handleFileImport}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            onClick={() => fileUploadRef.current?.click()}
+            className="w-full py-2.5 px-3.5 rounded-xl border border-dashed border-[#A3265B]/45 dark:border-[#F56498]/50 bg-[#FCF1F6]/70 dark:bg-[#241E2F] text-xs font-semibold text-[#A3265B] dark:text-[#FFB1C6] flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <FileUp className="w-4 h-4" />
+            Import from .md or .txt file (optional)
+          </button>
 
           <form onSubmit={handleUploadNote} className="flex flex-col gap-3">
             <input
@@ -576,10 +825,10 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
               <motion.button
                 type="submit"
                 whileTap={{ scale: 0.96 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Publish Note
+                Publish &amp; Get Share Link
               </motion.button>
             </div>
           </form>

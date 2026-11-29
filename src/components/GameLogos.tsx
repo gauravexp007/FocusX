@@ -6,7 +6,9 @@ export type BrainGameId =
   | 'knights'
   | 'syllogism'
   | 'stroop'
-  | 'memory';
+  | 'memory'
+  | 'reaction'
+  | 'sequence';
 
 interface GameLogoProps {
   gameId: BrainGameId;
@@ -34,7 +36,7 @@ export const GameLogo: React.FC<GameLogoProps> = ({ gameId, size = 'md', classNa
     // 1. 60s Math Sprint: Emerald/Amber Stopwatch + Four-Quadrant Arithmetic Emblem (+ − × ÷)
     case 'mathSprint':
       return (
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`${dim} shrink-0 ${className}`}>
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
           <defs>
             <linearGradient id={gradId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#059669" />
@@ -63,7 +65,7 @@ export const GameLogo: React.FC<GameLogoProps> = ({ gameId, size = 'md', classNa
     // 2. 24-Math Blitz: Rose & Gold Faceted Target Prism Emblem with "24"
     case 'math24':
       return (
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`${dim} shrink-0 ${className}`}>
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
           <defs>
             <linearGradient id={gradId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#BE185D" />
@@ -97,7 +99,7 @@ export const GameLogo: React.FC<GameLogoProps> = ({ gameId, size = 'md', classNa
     // 3. Knights & Knaves: Royal Cobalt & Silver Split Heraldic Truth/Lie Shield
     case 'knights':
       return (
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`${dim} shrink-0 ${className}`}>
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
           <defs>
             <linearGradient id={gradId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#1D4ED8" />
@@ -119,7 +121,7 @@ export const GameLogo: React.FC<GameLogoProps> = ({ gameId, size = 'md', classNa
     // 4. Syllogism Verifier: Indigo & Violet Interlocking Triple Venn Rings
     case 'syllogism':
       return (
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`${dim} shrink-0 ${className}`}>
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
           <defs>
             <linearGradient id={gradId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#6D28D9" />
@@ -139,7 +141,7 @@ export const GameLogo: React.FC<GameLogoProps> = ({ gameId, size = 'md', classNa
     // 5. Stroop Color Reflex: 4-Spectrum Chromatic Iris Aperture
     case 'stroop':
       return (
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`${dim} shrink-0 ${className}`}>
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
           <rect x="3" y="3" width="42" height="42" rx="12" fill="#18141F" />
           <rect x="4" y="4" width="40" height="40" rx="11" stroke="#FFFFFF" strokeOpacity="0.14" strokeWidth="1.2" />
           {/* Four vivid Stroop chromatic arcs */}
@@ -155,7 +157,7 @@ export const GameLogo: React.FC<GameLogoProps> = ({ gameId, size = 'md', classNa
     // 6. Pattern Matrix Recall: Teal & Magenta Illuminated 3x3 Memory Grid with Path
     case 'memory':
       return (
-        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`${dim} shrink-0 ${className}`}>
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
           <defs>
             <linearGradient id={gradId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stopColor="#0F766E" />
@@ -178,6 +180,60 @@ export const GameLogo: React.FC<GameLogoProps> = ({ gameId, size = 'md', classNa
 
           {/* Connecting memory path line */}
           <path d="M13.75 24L24 24L24 13.75M24 24L34.25 34.25" stroke="#FFFFFF" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" strokeOpacity="0.85" />
+        </svg>
+      );
+
+    // 7. Velocity Reflex Test (Ability): Burnt Orange/Amber Chronograph Ring + Lightning Impulse
+    case 'reaction':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
+          <defs>
+            <linearGradient id={gradId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#EA580C" />
+              <stop offset="100%" stopColor="#9A3412" />
+            </linearGradient>
+          </defs>
+          <rect x="3" y="3" width="42" height="42" rx="12" fill={`url(#${gradId})`} />
+          {/* Concentric pulse radar rings */}
+          <circle cx="24" cy="24" r="14.5" stroke="#FED7AA" strokeOpacity="0.32" strokeWidth="1.4" strokeDasharray="3 3" />
+          <circle cx="24" cy="24" r="10.2" stroke="#FDBA74" strokeOpacity="0.55" strokeWidth="1.3" />
+          {/* High-contrast reflex lightning bolt */}
+          <path
+            d="M26.2 11.5L16.5 25.2H23.2L21.5 36.5L31.8 22.3H25L26.2 11.5Z"
+            fill="#FEF3C7"
+            stroke="#FFFBEB"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+
+    // 8. Number Sequence IQ (Ability): Deep Sapphire/Cyan Ascending Curve + Predicted Star Node
+    case 'sequence':
+      return (
+        <svg viewBox="0 0 48 48" fill="none" aria-hidden="true" className={`fx-logo ${dim} shrink-0 ${className}`}>
+          <defs>
+            <linearGradient id={gradId} x1="4" y1="4" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#0284C7" />
+              <stop offset="100%" stopColor="#0C4A6E" />
+            </linearGradient>
+          </defs>
+          <rect x="3" y="3" width="42" height="42" rx="12" fill={`url(#${gradId})`} />
+          {/* Subtle coordinate baseline */}
+          <path d="M10 35H38" stroke="#7DD3FC" strokeOpacity="0.3" strokeWidth="1.3" strokeLinecap="round" />
+          {/* Ascending geometric step curve */}
+          <path
+            d="M12 32C17.5 31 20.5 27 25 22.5C28.2 19.3 31 16.5 34.5 14"
+            stroke="#BAE6FD"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+          {/* Known sequence nodes */}
+          <circle cx="12" cy="32" r="2.7" fill="#E0F2FE" />
+          <circle cx="19.5" cy="27.8" r="2.9" fill="#7DD3FC" />
+          <circle cx="26.5" cy="21.2" r="3.1" fill="#38BDF8" />
+          {/* Predicted next diamond node */}
+          <path d="M35 9.5L39.5 14L35 18.5L30.5 14L35 9.5Z" fill="#FDE047" stroke="#FEF9C3" strokeWidth="1" />
         </svg>
       );
   }

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
   ArrowRight,
@@ -18,11 +19,14 @@ import {
   Play,
   Redo2,
   Shapes,
+  SlidersHorizontal,
   Smile,
   Square,
   Star,
   Trash2,
   Undo2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -39,6 +43,7 @@ import {
   StickerKind,
 } from '../types';
 import { getBuiltinBookPage } from '../data/builtinBookPages';
+import { VerticalBarsSlider } from './VerticalBarsSlider';
 import {
   extractPdfPageTextLines,
   loadBookAnnotations,
@@ -61,8 +66,9 @@ import {
 } from '../utils/pageCurlMath';
 import { ReaderAnnotationLayer, STICKER_CATALOG, StickerGraphic } from './ReaderAnnotationLayer';
 import { BookCoverArt } from './BookCoverArt';
-import { FocusXMark } from './MotionPrimitives';
+import { FLOW_SPRING, FocusXMark } from './MotionPrimitives';
 import { gsap, GsapSplitHeading, prefersReducedMotion } from '../utils/gsapMotion';
+import { playPageFlipSound } from '../utils/pageFlipSound';
 
 type PaperThemeId = 'cream' | 'crisp' | 'sepia' | 'midnight';
 
@@ -282,9 +288,55 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
   const [pdfTextLines, setPdfTextLines] = useState<Record<number, PdfTextLineBox[]>>({});
   const pdfLoadingPagesRef = useRef<Set<number>>(new Set());
 
-  // Paper theme & drawers
+  // Paper theme, drawers & audio mute state
   const [paperTheme, setPaperTheme] = useState<PaperThemeId>('cream');
   const [showBookmarksDrawer, setShowBookmarksDrawer] = useState(false);
+  const [showToolsDrawer, setShowToolsDrawer] = useState(false);
+  const [pageSoundMuted, setPageSoundMuted] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('focusx_book_sound_muted') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const pageSoundMutedRef = useRef(pageSoundMuted);
+  useEffect(() => {
+    pageSoundMutedRef.current = pageSoundMuted;
+    try {
+      localStorage.setItem('focusx_book_sound_muted', String(pageSoundMuted));
+    } catch {
+      // ignore storage errors
+    }
+  }, [pageSoundMuted]);
+
+  const toolsAutoHideTimerRef = useRef<number | null>(null);
+  const resetToolsAutoHideTimer = useCallback(() => {
+    if (toolsAutoHideTimerRef.current) {
+      window.clearTimeout(toolsAutoHideTimerRef.current);
+      toolsAutoHideTimerRef.current = null;
+    }
+    toolsAutoHideTimerRef.current = window.setTimeout(() => {
+      setShowToolsDrawer(false);
+    }, 10000);
+  }, []);
+
+  useEffect(() => {
+    if (!showToolsDrawer) {
+      if (toolsAutoHideTimerRef.current) {
+        window.clearTimeout(toolsAutoHideTimerRef.current);
+        toolsAutoHideTimerRef.current = null;
+      }
+      return;
+    }
+    resetToolsAutoHideTimer();
+    return () => {
+      if (toolsAutoHideTimerRef.current) {
+        window.clearTimeout(toolsAutoHideTimerRef.current);
+        toolsAutoHideTimerRef.current = null;
+      }
+    };
+  }, [showToolsDrawer, resetToolsAutoHideTimer]);
+
   const [showQuoteModal, setShowQuoteModal] = useState(false);
   const [quoteText, setQuoteText] = useState('');
   const [quoteNote, setQuoteNote] = useState('');
@@ -415,6 +467,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
             : { x: originPt.x + 16, y: originPt.y - 12 };
 
         const anim = { t: 0 };
+        playPageFlipSound(pageSoundMutedRef.current, 'cascade');
         setCurlState({
           active: true,
           corner,
@@ -624,6 +677,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
 
       // STEP 3: Then the opening page flips smoothly over from right to left to open the reading spread!
       if (openingLeaf) {
+        tl.call(() => playPageFlipSound(pageSoundMutedRef.current, 'cover'), [], '+=0.02');
         tl.to(
           openingLeaf,
           {
@@ -631,7 +685,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
             duration: 0.56,
             ease: 'power2.inOut',
           },
-          '+=0.03'
+          '<'
         );
       }
 
@@ -681,8 +735,10 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     setPhase('closing');
     setFullReadingView(false);
     setShowBookmarksDrawer(false);
+    setShowToolsDrawer(false);
     setShowQuoteModal(false);
     setCascadeStatus(null);
+    playPageFlipSound(pageSoundMutedRef.current, 'cover');
 
     requestAnimationFrame(() => {
       const wrapper = book3dWrapperRef.current;
@@ -1038,6 +1094,10 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       const distRatio = Math.max(0.24, Math.min(1, Math.abs(targetPt.x - fromPt.x) / SPREAD_W));
       const isBottom = corner === 'bottom-right' || corner === 'bottom-left';
       const liftArc = isBottom ? -54 : 54;
+
+      if (complete) {
+        playPageFlipSound(pageSoundMutedRef.current, 'turn');
+      }
 
       const anim = { t: 0 };
       setCurlState({ active: true, corner, point: fromPt });
@@ -1591,11 +1651,27 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
               ))}
             </div>
 
+            {/* Page Flip Sound Quick Mute Toggle */}
+            <button
+              type="button"
+              onClick={() => setPageSoundMuted((m) => !m)}
+              aria-label={pageSoundMuted ? 'Unmute page flip sound' : 'Mute page flip sound'}
+              title={pageSoundMuted ? 'Page flip sound muted — click to unmute' : 'Mute page flip sound'}
+              className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                pageSoundMuted
+                  ? 'bg-rose-500/20 text-rose-300 border border-rose-400/30'
+                  : 'bg-white/8 hover:bg-white/15 text-[#6EE7B7]'
+              }`}
+            >
+              {pageSoundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
             {/* Full-Size Pure Reading View Toggle */}
             <button
               type="button"
               onClick={() => {
                 setShowBookmarksDrawer(false);
+                setShowToolsDrawer(false);
                 setFullReadingView(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/18 text-xs font-semibold text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap"
@@ -2206,209 +2282,348 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
             </form>
           </div>
         )}
-      </div>
+        {/* Right-Corner Floating Editing Tools Launcher (keeps reading canvas 100% focused) */}
+        {!fullReadingView && phase === 'open' && !showToolsDrawer && (
+          <motion.button
+            type="button"
+            initial={{ opacity: 0, x: 16 }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: 16 }}
+            transition={FLOW_SPRING}
+            onClick={() => {
+              setShowBookmarksDrawer(false);
+              setShowToolsDrawer(true);
+            }}
+            aria-label="Open book editing tools"
+            title="Open Highlighting, Pen, Shapes & Stickers Tools"
+            className={`fixed right-3 sm:right-5 top-[72px] z-30 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl border backdrop-blur-xl shadow-xl text-xs font-semibold transition-colors cursor-pointer ${
+              activeTool !== 'flip'
+                ? 'bg-[#FFB9F9] text-[#3B1837] border-[#FFB9F9]/70 shadow-[0_10px_28px_-8px_rgba(245,100,152,0.55)]'
+                : 'bg-[#1D1826]/90 hover:bg-[#272033] text-[#F5EFF3] border-white/15'
+            }`}
+          >
+            <SlidersHorizontal className="w-4 h-4" />
+            <span>Tools</span>
+            {activeTool !== 'flip' && (
+              <span className="w-2 h-2 rounded-full bg-[#A3265B]" aria-hidden="true" />
+            )}
+          </motion.button>
+        )}
 
-      {/* Bottom Floating Annotation Studio Dock + Page Scrubber (hidden in Pure Full-Size Reading View) */}
-      {!fullReadingView && (
-        <footer
-          ref={dockRef}
-          className="relative z-20 shrink-0 px-3 sm:px-6 pb-3 pt-2 border-t border-white/10 bg-[#1B1622]/95 flex flex-col gap-2 transition-opacity duration-200"
-        >
-          {activeTool !== 'flip' && activeTool !== 'eraser' && (
-            <div className="flex flex-wrap items-center justify-center gap-3 py-1 px-3 rounded-xl bg-white/6 border border-white/8 mx-auto max-w-full">
-              {(activeTool === 'highlighter' ||
-                activeTool === 'pen' ||
-                activeTool === 'pencil' ||
-                activeTool === 'shape') && (
-                <>
-                  <div className="flex items-center gap-1.5">
-                    {activeColorSwatches.map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() => setCurrentToolColor(hex)}
-                        aria-label={`Select color ${hex}`}
-                        className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
-                          currentToolColor === hex ? 'ring-2 ring-white scale-115' : 'opacity-80 hover:opacity-100'
-                        }`}
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                  </div>
+        {/* Dedicated Right-Side Slide-Out Editing Tools Section (Auto-hides smoothly after 10s of inactivity) */}
+        <AnimatePresence>
+          {!fullReadingView && showToolsDrawer && (
+            <motion.aside
+              initial={{ x: '110%', opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: '110%', opacity: 0 }}
+              transition={FLOW_SPRING}
+              onPointerMove={resetToolsAutoHideTimer}
+              onPointerDown={resetToolsAutoHideTimer}
+              onClick={resetToolsAutoHideTimer}
+              aria-label="Book editing tools"
+              className="fixed right-3 sm:right-5 top-[70px] bottom-[72px] z-40 w-[280px] sm:w-[304px] max-w-[calc(100vw-24px)] rounded-2xl bg-[#1D1827]/95 border border-white/14 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.72)] backdrop-blur-2xl flex flex-col overflow-hidden"
+            >
+              {/* Drawer Header */}
+              <div className="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+                <div>
+                  <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#FFB9F9]" />
+                    Editing Tools
+                  </h3>
+                  <p className="text-[10px] text-[#9D8F99] mt-0.5">
+                    Auto-hides after 10s when idle
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowToolsDrawer(false)}
+                  aria-label="Hide editing tools"
+                  className="p-1.5 rounded-lg bg-white/8 hover:bg-white/16 text-[#D6CAD3] hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
 
-                  {activeTool === 'highlighter' ? (
-                    <>
-                      <div className="h-4 w-px bg-white/15" />
-                      <span className="text-[11px] text-[#6EE7B7] font-medium">
-                        Straight text-lock active · drag across text lines on either page
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <div className="h-4 w-px bg-white/15" />
-                      <div className="flex items-center gap-1.5 text-[11px] text-[#B5A8B2]">
-                        <span>Size</span>
-                        {[2, 3, 5].map((sz) => (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={() => setStrokeSize(sz)}
-                            className={`w-6 h-6 rounded-lg flex items-center justify-center cursor-pointer ${
-                              strokeSize === sz ? 'bg-white/20 text-white' : 'hover:bg-white/10'
-                            }`}
-                          >
-                            <span
-                              className="rounded-full bg-current"
-                              style={{ width: sz * 2 + 2, height: sz * 2 + 2 }}
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </>
-              )}
-
-              {activeTool === 'shape' && (
-                <>
-                  <div className="h-4 w-px bg-white/15" />
-                  <div className="flex items-center gap-1">
-                    {SHAPE_OPTIONS.map((sh) => {
-                      const Icon = sh.icon;
+              {/* Scrollable Dedicated Editing Tools Body */}
+              <div className="p-3.5 overflow-y-auto flex-1 flex flex-col gap-4">
+                {/* Mode & Annotation Instruments */}
+                <div className="flex flex-col gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#9D8F99]">
+                    Annotation Mode
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'flip', label: 'Flip Pages', icon: Hand },
+                        { id: 'highlighter', label: 'Highlight', icon: Highlighter },
+                        { id: 'pen', label: 'Pen', icon: PenTool },
+                        { id: 'pencil', label: 'Pencil', icon: Pencil },
+                        { id: 'shape', label: 'Shapes', icon: Shapes },
+                        { id: 'sticker', label: 'Stickers', icon: Smile },
+                        { id: 'eraser', label: 'Eraser', icon: Eraser },
+                      ] as const
+                    ).map((tool) => {
+                      const Icon = tool.icon;
+                      const selected = activeTool === tool.id;
                       return (
                         <button
-                          key={sh.id}
+                          key={tool.id}
                           type="button"
-                          onClick={() => setActiveShapeKind(sh.id)}
-                          title={sh.label}
-                          className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium cursor-pointer whitespace-nowrap ${
-                            activeShapeKind === sh.id
-                              ? 'bg-[#6EE7B7] text-[#072116]'
-                              : 'text-[#D6CAD3] hover:bg-white/10'
+                          onClick={() => {
+                            setActiveTool(tool.id);
+                            resetToolsAutoHideTimer();
+                          }}
+                          className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                            selected
+                              ? 'bg-[#FFB9F9] text-[#3B1837] shadow-xs'
+                              : 'bg-white/6 text-[#E2D8E0] hover:bg-white/12 hover:text-white'
                           }`}
                         >
-                          <Icon className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">{sh.label}</span>
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">{tool.label}</span>
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Contextual Colors & Sizes */}
+                {(activeTool === 'highlighter' ||
+                  activeTool === 'pen' ||
+                  activeTool === 'pencil' ||
+                  activeTool === 'shape') && (
+                  <div className="flex flex-col gap-3 pt-3 border-t border-white/10">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#9D8F99]">
+                      Ink &amp; Highlight Color
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {activeColorSwatches.map((hex) => (
+                        <button
+                          key={hex}
+                          type="button"
+                          onClick={() => {
+                            setCurrentToolColor(hex);
+                            resetToolsAutoHideTimer();
+                          }}
+                          aria-label={`Select color ${hex}`}
+                          className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                            currentToolColor === hex
+                              ? 'ring-2 ring-white scale-110'
+                              : 'opacity-80 hover:opacity-100'
+                          }`}
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+
+                    {activeTool === 'highlighter' ? (
+                      <p className="text-[11px] text-[#6EE7B7] leading-relaxed bg-[#006948]/20 border border-[#6EE7B7]/25 rounded-xl px-3 py-2">
+                        Straight text-lock active — drag cleanly across text lines on either page.
+                      </p>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#B5A8B2]">Stroke Size</span>
+                        <div className="flex items-center gap-1.5">
+                          {[2, 3, 5].map((sz) => (
+                            <button
+                              key={sz}
+                              type="button"
+                              onClick={() => {
+                                setStrokeSize(sz);
+                                resetToolsAutoHideTimer();
+                              }}
+                              className={`w-7 h-7 rounded-lg flex items-center justify-center cursor-pointer ${
+                                strokeSize === sz
+                                  ? 'bg-white/22 text-white ring-1 ring-white/40'
+                                  : 'bg-white/6 text-[#B5A8B2] hover:bg-white/12'
+                              }`}
+                            >
+                              <span
+                                className="rounded-full bg-current"
+                                style={{ width: sz * 2 + 2, height: sz * 2 + 2 }}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Shape Sub-Options */}
+                {activeTool === 'shape' && (
+                  <div className="flex flex-col gap-2 pt-3 border-t border-white/10">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#9D8F99]">
+                      Shape Geometry
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {SHAPE_OPTIONS.map((sh) => {
+                        const Icon = sh.icon;
+                        return (
+                          <button
+                            key={sh.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveShapeKind(sh.id);
+                              resetToolsAutoHideTimer();
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer ${
+                              activeShapeKind === sh.id
+                                ? 'bg-[#6EE7B7] text-[#072116]'
+                                : 'bg-white/6 text-[#D6CAD3] hover:bg-white/12'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5" />
+                            <span>{sh.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                     <button
                       type="button"
-                      onClick={() => setShapeFilled((f) => !f)}
-                      className={`ml-1 px-2 py-1 rounded-lg text-[11px] font-medium cursor-pointer ${
-                        shapeFilled ? 'bg-white/20 text-white' : 'text-[#9D8F99] hover:bg-white/10'
+                      onClick={() => {
+                        setShapeFilled((f) => !f);
+                        resetToolsAutoHideTimer();
+                      }}
+                      className={`w-full py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer ${
+                        shapeFilled ? 'bg-white/18 text-white' : 'bg-white/6 text-[#B5A8B2]'
                       }`}
                     >
-                      {shapeFilled ? 'Filled' : 'Outline'}
+                      Style: {shapeFilled ? 'Filled Shape' : 'Outline Only'}
                     </button>
                   </div>
-                </>
-              )}
+                )}
 
-              {activeTool === 'sticker' && (
-                <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
-                  {STICKER_CATALOG.map((st) => (
+                {/* Stickers Catalog */}
+                {activeTool === 'sticker' && (
+                  <div className="flex flex-col gap-2 pt-3 border-t border-white/10">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#9D8F99]">
+                      Study Stickers (Tap Page to Stamp)
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {STICKER_CATALOG.map((st) => (
+                        <button
+                          key={st.kind}
+                          type="button"
+                          onClick={() => {
+                            setActiveStickerKind(st.kind);
+                            resetToolsAutoHideTimer();
+                          }}
+                          title={`Stamp ${st.label}`}
+                          className={`p-1 rounded-xl transition-transform cursor-pointer ${
+                            activeStickerKind === st.kind
+                              ? 'ring-2 ring-[#FFB9F9] scale-105 bg-white/10'
+                              : 'opacity-80 hover:opacity-100'
+                          }`}
+                        >
+                          <StickerGraphic kind={st.kind} compact />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Undo / Redo / Clear Spread */}
+                <div className="flex flex-col gap-2 pt-3 border-t border-white/10">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#9D8F99]">
+                    History &amp; Page Actions
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
-                      key={st.kind}
                       type="button"
-                      onClick={() => setActiveStickerKind(st.kind)}
-                      title={`Stamp ${st.label}`}
-                      className={`p-0.5 rounded-xl transition-transform cursor-pointer shrink-0 ${
-                        activeStickerKind === st.kind
-                          ? 'ring-2 ring-[#FFB9F9] scale-105'
-                          : 'opacity-80 hover:opacity-100'
-                      }`}
+                      disabled={undoStack.length === 0}
+                      onClick={() => {
+                        handleUndo();
+                        resetToolsAutoHideTimer();
+                      }}
+                      title="Undo (Ctrl+Z)"
+                      className="py-2 rounded-xl bg-white/8 hover:bg-white/16 disabled:opacity-30 flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
                     >
-                      <StickerGraphic kind={st.kind} compact />
+                      <Undo2 className="w-3.5 h-3.5" />
+                      Undo
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      disabled={redoStack.length === 0}
+                      onClick={() => {
+                        handleRedo();
+                        resetToolsAutoHideTimer();
+                      }}
+                      title="Redo (Ctrl+Shift+Z)"
+                      className="py-2 rounded-xl bg-white/8 hover:bg-white/16 disabled:opacity-30 flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <Redo2 className="w-3.5 h-3.5" />
+                      Redo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClearCurrentSpread();
+                        resetToolsAutoHideTimer();
+                      }}
+                      title="Clear annotations on this spread"
+                      className="py-2 rounded-xl bg-rose-500/18 hover:bg-rose-500/30 text-rose-200 flex items-center justify-center gap-1 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Clear
+                    </button>
+                  </div>
                 </div>
-              )}
-            </div>
-          )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 max-w-[1160px] w-full mx-auto">
-            <div className="flex items-center gap-1 bg-white/6 border border-white/10 rounded-xl p-1 overflow-x-auto">
-              {(
-                [
-                  { id: 'flip', label: 'Flip', icon: Hand },
-                  { id: 'highlighter', label: 'Highlight', icon: Highlighter },
-                  { id: 'pen', label: 'Pen', icon: PenTool },
-                  { id: 'pencil', label: 'Pencil', icon: Pencil },
-                  { id: 'shape', label: 'Shapes', icon: Shapes },
-                  { id: 'sticker', label: 'Stickers', icon: Smile },
-                  { id: 'eraser', label: 'Eraser', icon: Eraser },
-                ] as const
-              ).map((tool) => {
-                const Icon = tool.icon;
-                const selected = activeTool === tool.id;
-                return (
+                {/* Page Flip Sound Switch */}
+                <div className="flex items-center justify-between gap-2 pt-3 border-t border-white/10">
+                  <span className="text-xs font-semibold text-[#E2D8E0]">Page Flip Sound</span>
                   <button
-                    key={tool.id}
                     type="button"
-                    onClick={() => setActiveTool(tool.id)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                      selected
-                        ? 'bg-[#FFB9F9] text-[#3B1837] shadow-xs'
-                        : 'text-[#D6CAD3] hover:bg-white/10 hover:text-white'
+                    onClick={() => {
+                      setPageSoundMuted((m) => !m);
+                      resetToolsAutoHideTimer();
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
+                      pageSoundMuted
+                        ? 'bg-rose-500/20 text-rose-200 border border-rose-400/30'
+                        : 'bg-[#006948] text-white'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">{tool.label}</span>
+                    {pageSoundMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    {pageSoundMuted ? 'Muted' : 'Sound On'}
                   </button>
-                );
-              })}
-            </div>
+                </div>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
+      </div>
 
-            <div className="flex items-center gap-2.5 flex-1 min-w-[180px] max-w-xs">
-              <span className="text-[11px] text-[#B5A8B2] tabular-nums whitespace-nowrap font-medium">
-                {spreadRight ? `${spreadLeft}–${spreadRight}` : spreadLeft} / {book.totalPages}
-              </span>
-              <input
-                type="range"
-                min={1}
-                max={Math.max(1, book.totalPages)}
-                value={spreadLeft}
-                onChange={(e) => {
-                  userHasNavigatedRef.current = true;
-                  setSpreadLeft(toSpreadLeft(Number(e.target.value), book.totalPages));
-                }}
-                aria-label="Jump to page"
-                className="w-full accent-[#6EE7B7] cursor-pointer"
-              />
-              <span className="hidden lg:inline text-[11px] text-[#9D8F99] whitespace-nowrap">
-                {activeTool === 'flip' ? 'Hold & curl either side' : 'Drag any corner to flip'}
-              </span>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                disabled={undoStack.length === 0}
-                onClick={handleUndo}
-                title="Undo (Ctrl+Z)"
-                className="p-2 rounded-xl bg-white/6 hover:bg-white/14 disabled:opacity-30 cursor-pointer"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                disabled={redoStack.length === 0}
-                onClick={handleRedo}
-                title="Redo (Ctrl+Shift+Z)"
-                className="p-2 rounded-xl bg-white/6 hover:bg-white/14 disabled:opacity-30 cursor-pointer"
-              >
-                <Redo2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={handleClearCurrentSpread}
-                title="Clear annotations on this spread"
-                className="p-2 rounded-xl bg-white/6 hover:bg-rose-500/25 hover:text-rose-300 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </div>
+      {/* Minimal Focused Bottom Page Scrubber (Editing tools live in dedicated right-side drawer!) */}
+      {!fullReadingView && (
+        <footer
+          ref={dockRef}
+          className="relative z-20 shrink-0 px-3 sm:px-6 py-2.5 border-t border-white/10 bg-[#1B1622]/90 flex items-center justify-center transition-opacity duration-200"
+        >
+          <div className="flex items-center justify-between gap-3 max-w-xl w-full">
+            <span className="text-[11px] text-[#D6CAD3] tabular-nums whitespace-nowrap font-bold">
+              {spreadRight ? `${spreadLeft}–${spreadRight}` : spreadLeft} / {book.totalPages}
+            </span>
+            <VerticalBarsSlider
+              value={spreadLeft}
+              min={1}
+              max={Math.max(1, book.totalPages)}
+              step={1}
+              bars={25}
+              accent="emerald"
+              heightClass="h-6"
+              ariaLabel="Jump to page"
+              onChange={(val) => {
+                userHasNavigatedRef.current = true;
+                setSpreadLeft(toSpreadLeft(val, book.totalPages));
+              }}
+              className="flex-1"
+            />
+            <span className="hidden sm:inline text-[11px] text-[#9D8F99] whitespace-nowrap">
+              {activeTool === 'flip' ? 'Drag any page to turn' : `Tool: ${activeTool}`}
+            </span>
           </div>
         </footer>
       )}

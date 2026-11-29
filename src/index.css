@@ -4,11 +4,16 @@
 @theme {
   --font-display: "Comfortaa", "Lexend", system-ui, sans-serif;
   --font-sans: "Lexend", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --font-mono: "Lexend", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-lemon: "LEMON MILK", "Lexend", system-ui, sans-serif;
+  --font-mono: "LEMON MILK", "Lexend", ui-monospace, SFMono-Regular, monospace;
   --font-hand-caveat: "Caveat", cursive;
   --font-hand-patrick: "Patrick Hand", cursive;
   --font-hand-architect: "Architects Daughter", cursive;
   --font-hand-kalam: "Kalam", cursive;
+  --font-hand-indie: "Indie Flower", cursive;
+  --font-hand-shadows: "Shadows Into Light", cursive;
+  --font-hand-homemade: "Homemade Apple", cursive;
+  --font-hand-reenie: "Reenie Beanie", cursive;
 }
 
 @layer base {
@@ -33,22 +38,38 @@
   }
 }
 
-/* Enforce Lexend on all subheadings (h2, h3, h4), sentences, and numbers */
-h2,
-h3,
-h4,
-.tabular-nums,
-.font-mono {
-  font-family: "Lexend", system-ui, -apple-system, sans-serif;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1;
-}
-
+/* Lexend for subheadings */
 h2,
 h3,
 h4 {
+  font-family: "Lexend", system-ui, -apple-system, sans-serif;
   text-wrap: balance;
   letter-spacing: -0.015em;
+}
+
+/* LEMON MILK Bold for numbers, counters, and names */
+.tabular-nums,
+.font-mono,
+.fx-lemon {
+  font-family: var(--font-lemon);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  letter-spacing: 0.015em;
+}
+
+/* Guarantee ALL text inside the Handwritten Sheet uses the selected handwriting font */
+#handwritten-printable-sheet,
+#handwritten-printable-sheet h1,
+#handwritten-printable-sheet h2,
+#handwritten-printable-sheet h3,
+#handwritten-printable-sheet h4,
+#handwritten-printable-sheet p,
+#handwritten-printable-sheet div,
+#handwritten-printable-sheet span,
+#handwritten-printable-sheet li {
+  font-family: var(--hw-font-family, inherit) !important;
+  font-variant-numeric: normal;
 }
 
 /* FocusX Luminous Gradient Backdrop Behind Blocks */
@@ -190,6 +211,157 @@ h4 {
 
 .paper-blank {
   background-color: #ffffff;
+}
+
+.paper-cornell {
+  background-color: #fefdf9;
+  background-image:
+    linear-gradient(to right, transparent 168px, rgba(239, 68, 68, 0.45) 168px, rgba(239, 68, 68, 0.45) 170px, transparent 170px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
+      rgba(147, 197, 253, 0.42) 32px
+    );
+  background-position: 0 0, 0 56px;
+}
+
+.paper-darkboard {
+  background-color: #1c242b;
+  background-image:
+    radial-gradient(circle at 25% 20%, rgba(255, 255, 255, 0.045), transparent 55%),
+    radial-gradient(circle at 80% 75%, rgba(148, 163, 184, 0.05), transparent 52%);
+}
+
+/* Tactile Wobble Hover Animations for Cards & Logos Only */
+@keyframes fx-card-wobble {
+  0% {
+    transform: translateY(0) rotate(0deg);
+  }
+  22% {
+    transform: translateY(-2.5px) rotate(-0.65deg);
+  }
+  48% {
+    transform: translateY(-3px) rotate(0.55deg);
+  }
+  74% {
+    transform: translateY(-2px) rotate(-0.28deg);
+  }
+  100% {
+    transform: translateY(-2px) rotate(0deg);
+  }
+}
+
+@keyframes fx-logo-wobble {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  22% {
+    transform: rotate(-7deg) scale(1.06);
+  }
+  48% {
+    transform: rotate(5.5deg) scale(1.06);
+  }
+  74% {
+    transform: rotate(-2.5deg) scale(1.03);
+  }
+  100% {
+    transform: rotate(0deg) scale(1.03);
+  }
+}
+
+.fx-card,
+.fx-surface-tinted {
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.25s ease,
+    border-color 0.22s ease;
+}
+
+.fx-card:hover:not([data-no-wobble="true"]),
+.fx-surface-tinted:hover:not([data-no-wobble="true"]) {
+  animation: fx-card-wobble 0.52s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.fx-logo {
+  display: inline-block;
+  transform-origin: center;
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.fx-logo:hover,
+.fx-logo-trigger:hover .fx-logo {
+  animation: fx-logo-wobble 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+/* Animated Streak Fire & Rising Embers */
+@keyframes fx-flame-flicker {
+  0%, 100% {
+    transform: scaleY(1) scaleX(1) skewX(0deg);
+  }
+  25% {
+    transform: scaleY(1.08) scaleX(0.95) skewX(-2.5deg);
+  }
+  55% {
+    transform: scaleY(0.96) scaleX(1.04) skewX(2.2deg);
+  }
+  80% {
+    transform: scaleY(1.05) scaleX(0.97) skewX(-1.4deg);
+  }
+}
+
+@keyframes fx-flame-core {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+    opacity: 0.96;
+  }
+  45% {
+    transform: scale(1.09, 1.14) translateY(-2px);
+    opacity: 1;
+  }
+  75% {
+    transform: scale(0.95, 0.98) translateY(1px);
+    opacity: 0.9;
+  }
+}
+
+@keyframes fx-ember-rise {
+  0% {
+    transform: translateY(0) translateX(0) scale(1);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-42px) translateX(var(--ember-dx, 8px)) scale(0.25);
+    opacity: 0;
+  }
+}
+
+.fx-flame-outer {
+  transform-origin: 50% 85%;
+  animation: fx-flame-flicker 1.65s ease-in-out infinite;
+}
+
+.fx-flame-inner {
+  transform-origin: 50% 88%;
+  animation: fx-flame-core 1.2s ease-in-out infinite;
+}
+
+.fx-ember {
+  animation: fx-ember-rise 1.9s ease-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-card:hover,
+  .fx-surface-tinted:hover,
+  .fx-logo:hover,
+  .fx-logo-trigger:hover .fx-logo,
+  .fx-flame-outer,
+  .fx-flame-inner,
+  .fx-ember {
+    animation: none !important;
+  }
 }
 
 /* Print only the handwritten sheet when user clicks Export PDF / Print */

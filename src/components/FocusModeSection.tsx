@@ -21,6 +21,7 @@ import {
   flowItem,
   staggerContainer,
 } from './MotionPrimitives';
+import { VerticalBarsSlider } from './VerticalBarsSlider';
 
 interface FocusModeSectionProps {
   timerSecondsLeft: number;
@@ -125,7 +126,7 @@ export const FocusModeSection: React.FC<FocusModeSectionProps> = ({
       animate="show"
       className={
         zenMode
-          ? 'fixed inset-0 z-50 focusx-canvas p-6 lg:p-12 overflow-y-auto flex flex-col justify-center gap-6'
+          ? 'fixed inset-0 z-50 focusx-canvas p-4 sm:p-6 lg:p-10 overflow-y-auto flex flex-col gap-6'
           : 'flex flex-col gap-6'
       }
     >
@@ -288,24 +289,26 @@ export const FocusModeSection: React.FC<FocusModeSectionProps> = ({
             </motion.button>
           </div>
 
-          {/* Custom Duration Slider */}
-          <div className="w-full max-w-md pt-3 border-t border-[#EAE0E5] dark:border-[#2E2837] flex items-center justify-between gap-4">
-            <label htmlFor="custom-focus-slider" className="text-xs font-medium text-[#574146] dark:text-[#B5A8B2] whitespace-nowrap">
-              Custom Duration
-            </label>
-            <input
-              id="custom-focus-slider"
-              type="range"
+          {/* Custom Duration Parallel Vertical Lines Selector */}
+          <div className="w-full max-w-md pt-3 border-t border-[#EAE0E5] dark:border-[#2E2837] flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-[#574146] dark:text-[#B5A8B2]">
+                Custom Duration
+              </span>
+              <span className="font-mono text-xs font-bold text-[#A3265B] dark:text-[#FFB1C6] tabular-nums">
+                {Math.round(timerTotalSeconds / 60)} min
+              </span>
+            </div>
+            <VerticalBarsSlider
+              value={Math.max(5, Math.round(timerTotalSeconds / 60))}
               min={5}
               max={90}
               step={5}
-              value={Math.max(5, Math.round(timerTotalSeconds / 60))}
-              onChange={(e) => onSetPreset(Number(e.target.value), timerMode)}
-              className="flex-1 accent-[#A3265B] dark:accent-[#F56498] cursor-pointer"
+              bars={27}
+              accent="rose"
+              ariaLabel="Custom focus duration in minutes"
+              onChange={(val) => onSetPreset(val, timerMode)}
             />
-            <span className="font-mono text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] tabular-nums w-12 text-right">
-              {Math.round(timerTotalSeconds / 60)} min
-            </span>
           </div>
         </section>
 
@@ -431,21 +434,23 @@ export const FocusModeSection: React.FC<FocusModeSectionProps> = ({
 
             <div className="flex items-center gap-3 pt-1">
               {soundscape === 'muted' || volume === 0 ? (
-                <VolumeX className="w-4 h-4 text-[#8A7177]" />
+                <VolumeX className="w-4 h-4 text-[#8A7177] shrink-0" />
               ) : (
-                <Volume2 className="w-4 h-4 text-[#006948] dark:text-[#6EE7B7]" />
+                <Volume2 className="w-4 h-4 text-[#006948] dark:text-[#6EE7B7] shrink-0" />
               )}
-              <input
-                type="range"
+              <VerticalBarsSlider
+                value={volume}
                 min={0}
                 max={1}
                 step={0.05}
-                value={volume}
-                onChange={(e) => onChangeVolume(Number(e.target.value))}
-                aria-label="Ambient volume"
-                className="flex-1 accent-[#006948] dark:accent-[#58CD9B] cursor-pointer"
+                bars={23}
+                accent="emerald"
+                heightClass="h-8"
+                ariaLabel="Ambient soundscape volume"
+                onChange={onChangeVolume}
+                className="flex-1"
               />
-              <span className="text-xs font-mono tabular-nums text-[#574146] dark:text-[#B5A8B2] w-9 text-right">
+              <span className="text-xs font-mono font-bold tabular-nums text-[#006948] dark:text-[#6EE7B7] w-10 text-right shrink-0">
                 {Math.round(volume * 100)}%
               </span>
             </div>

@@ -48,7 +48,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           <div className="flex items-center gap-5">
             <ScholarAvatar name={preferences.studentName} size="lg" tone="rose" />
             <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+              <h1 className="fx-lemon text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
                 {preferences.studentName}
               </h1>
               <p className="text-sm text-[#574146] dark:text-[#B5A8B2] mt-0.5">

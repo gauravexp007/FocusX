@@ -207,9 +207,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               className="relative w-72 max-w-[85vw] h-full bg-[#FCF1F6] dark:bg-[#17141C] border-r border-[#EAE0E5] dark:border-[#2B2533] flex flex-col shadow-2xl z-10"
             >
               <div className="h-16 px-5 flex items-center justify-between border-b border-[#EAE0E5] dark:border-[#2B2533]">
-                <div className="flex items-center gap-2.5">
+                <div className="fx-logo-trigger flex items-center gap-2.5">
                   <FocusXMark className="w-7 h-7" />
-                  <span className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tracking-tight">
+                  <span className="fx-lemon text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tracking-wide">
                     Focus<span className="text-[#006948] dark:text-[#6EE7B7]">X</span>
                   </span>
                 </div>
