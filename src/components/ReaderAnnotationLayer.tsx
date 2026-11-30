@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DrawingStroke,
   NormalizedPoint,
@@ -377,14 +377,165 @@ export const ReaderAnnotationLayer: React.FC<ReaderAnnotationLayerProps> = ({
   const [draftHighlights, setDraftHighlights] = useState<TextHighlightRect[]>([]);
   const [draftShape, setDraftShape] = useState<ReaderShape | null>(null);
   const [editingStickerId, setEditingStickerId] = useState<string | null>(null);
+  const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
+  const [resizingStickerId, setResizingStickerId] = useState<string | null>(null);
+  // 60fps local preview transform during drag/resize so parent BookReaderModal doesn't re-render on every pointer pixel
+  const [liveSticker, setLiveSticker] = useState<{
+    id: string;
+    x?: number;
+    y?: number;
+    scale?: number;
+  } | null>(null);
+  const liveStickerRef = useRef<{
+    id: string;
+    x?: number;
+    y?: number;
+    scale?: number;
+  } | null>(null);
+  const rafIdRef = useRef<number | null>(null);
 
   const highlightDragRef = useRef<{
     active: boolean;
     startPt: NormalizedPoint;
     lineBoxes: PdfTextLineBox[];
   } | null>(null);
-  const draggingStickerRef = useRef<{ id: string; pointerId: number } | null>(null);
+  const draggingStickerRef = useRef<{
+    id: string;
+    pointerId: number;
+    offsetX: number;
+    offsetY: number;
+  } | null>(null);
+  const resizingStickerRef = useRef<{
+    id: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    ux: number;
+    uy: number;
+    baseRadius: number;
+    startScale: number;
+  } | null>(null);
   const pointerDownRef = useRef(false);
+
+  // Keep fresh refs for window-level sticker drag & resize listeners (works even when activeTool === 'flip')
+  const annotationsRef = useRef(annotations);
+  annotationsRef.current = annotations;
+  const onUpdateRef = useRef(onUpdatePageAnnotations);
+  onUpdateRef.current = onUpdatePageAnnotations;
+
+  const scheduleLiveUpdate = (next: { id: string; x?: number; y?: number; scale?: number }) => {
+    liveStickerRef.current = next;
+    if (rafIdRef.current !== null) return;
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null;
+      if (liveStickerRef.current) {
+        setLiveSticker({ ...liveStickerRef.current });
+      }
+    });
+  };
+
+  useEffect(() => {
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      if (resizingStickerRef.current) {
+        const info = resizingStickerRef.current;
+        // Signed projection along the corner's outward unit vector:
+        // dragging inward smoothly decreases scale down to 0.25 without EVER bouncing back past center!
+        const deltaAlongAxis =
+          (e.clientX - info.startX) * info.ux + (e.clientY - info.startY) * info.uy;
+        const rawScale = info.startScale + deltaAlongAxis / Math.max(38, info.baseRadius);
+        const nextScale = Number(Math.max(0.25, Math.min(3.5, rawScale)).toFixed(2));
+        scheduleLiveUpdate({ id: info.id, scale: nextScale });
+        return;
+      }
+
+      if (draggingStickerRef.current) {
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!rect || rect.width === 0 || rect.height === 0) return;
+        const info = draggingStickerRef.current;
+        const normX = (e.clientX - info.offsetX - rect.left) / rect.width;
+        const normY = (e.clientY - info.offsetY - rect.top) / rect.height;
+        scheduleLiveUpdate({
+          id: info.id,
+          x: Math.max(0.05, Math.min(0.95, normX)),
+          y: Math.max(0.05, Math.min(0.95, normY)),
+        });
+      }
+    };
+
+    const handleWindowPointerUp = () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+
+      const pending = liveStickerRef.current;
+      if (pending && (resizingStickerRef.current || draggingStickerRef.current)) {
+        const cur = annotationsRef.current;
+        onUpdateRef.current(pageNumber, {
+          ...cur,
+          stickers: cur.stickers.map((s) =>
+            s.id === pending.id
+              ? {
+                  ...s,
+                  x: pending.x !== undefined ? pending.x : s.x,
+                  y: pending.y !== undefined ? pending.y : s.y,
+                  scale: pending.scale !== undefined ? pending.scale : s.scale,
+                }
+              : s
+          ),
+        });
+      }
+
+      liveStickerRef.current = null;
+      setLiveSticker(null);
+
+      if (resizingStickerRef.current) {
+        resizingStickerRef.current = null;
+        setResizingStickerId(null);
+      }
+      if (draggingStickerRef.current) {
+        draggingStickerRef.current = null;
+      }
+    };
+
+    const handleWindowPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-sticker-id]')) {
+        setSelectedStickerId(null);
+      }
+    };
+
+    window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
+    window.addEventListener('pointerup', handleWindowPointerUp);
+    window.addEventListener('pointercancel', handleWindowPointerUp);
+    window.addEventListener('pointerdown', handleWindowPointerDown);
+    return () => {
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      window.removeEventListener('pointerup', handleWindowPointerUp);
+      window.removeEventListener('pointercancel', handleWindowPointerUp);
+      window.removeEventListener('pointerdown', handleWindowPointerDown);
+    };
+  }, [pageNumber]);
+
+  const setStickerScale = (stickerId: string, nextScale: number) => {
+    const clamped = Number(Math.max(0.25, Math.min(3.5, nextScale)).toFixed(2));
+    onUpdatePageAnnotations(pageNumber, {
+      ...annotations,
+      stickers: annotations.stickers.map((s) =>
+        s.id === stickerId ? { ...s, scale: clamped } : s
+      ),
+    });
+  };
+
+  const adjustStickerScale = (stickerId: string, delta: number) => {
+    const target = annotations.stickers.find((s) => s.id === stickerId);
+    if (!target) return;
+    setStickerScale(stickerId, (target.scale || 1) + delta);
+  };
 
   const filterId = useMemo(() => `pencil-grain-${pageNumber}`, [pageNumber]);
 
@@ -481,13 +632,14 @@ export const ReaderAnnotationLayer: React.FC<ReaderAnnotationLayerProps> = ({
       if (activeStickerKind === 'note') {
         setEditingStickerId(newSticker.id);
       }
+      setSelectedStickerId(newSticker.id);
       requestAnimationFrame(() => {
-        const el = containerRef.current?.querySelector(`[data-sticker-id="${newSticker.id}"]`);
+        const el = containerRef.current?.querySelector(`[data-sticker-graphic="${newSticker.id}"]`);
         if (el && !prefersReducedMotion()) {
           gsap.fromTo(
             el,
             { scale: 0.25, opacity: 0 },
-            { scale: 1, opacity: 1, duration: 0.52, ease: 'back.out(2.4)' }
+            { scale: 1, opacity: 1, duration: 0.48, ease: 'back.out(2.2)', clearProps: 'transform' }
           );
         }
       });
@@ -549,23 +701,8 @@ export const ReaderAnnotationLayer: React.FC<ReaderAnnotationLayerProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!interactive) return;
-
-    if (draggingStickerRef.current) {
+    if (draggingStickerRef.current || resizingStickerRef.current) {
       e.stopPropagation();
-      const pt = getNormalizedPoint(e);
-      const id = draggingStickerRef.current.id;
-      onUpdatePageAnnotations(pageNumber, {
-        ...annotations,
-        stickers: annotations.stickers.map((s) =>
-          s.id === id
-            ? {
-                ...s,
-                x: Math.max(0.06, Math.min(0.94, pt.x)),
-                y: Math.max(0.06, Math.min(0.94, pt.y)),
-              }
-            : s
-        ),
-      });
       return;
     }
 
@@ -607,8 +744,7 @@ export const ReaderAnnotationLayer: React.FC<ReaderAnnotationLayerProps> = ({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (draggingStickerRef.current) {
-      draggingStickerRef.current = null;
+    if (draggingStickerRef.current || resizingStickerRef.current) {
       return;
     }
     if (!pointerDownRef.current) return;
@@ -848,78 +984,232 @@ export const ReaderAnnotationLayer: React.FC<ReaderAnnotationLayerProps> = ({
         {allShapes.map((sh) => renderShape(sh, sh.id === draftShape?.id))}
       </svg>
 
-      {/* Placed Stickers & Sticky Notes */}
-      {annotations.stickers.map((st) => (
-        <div
-          key={st.id}
-          data-sticker-id={st.id}
-          style={{
-            left: `${st.x * 100}%`,
-            top: `${st.y * 100}%`,
-            transform: `translate(-50%, -50%) rotate(${st.rotation}deg) scale(${st.scale})`,
-          }}
-          onPointerDown={(e) => {
-            if (!interactive) return;
-            e.stopPropagation();
-            if (activeTool === 'eraser') {
-              onUpdatePageAnnotations(pageNumber, {
-                ...annotations,
-                stickers: annotations.stickers.filter((x) => x.id !== st.id),
-              });
-              return;
-            }
-            if (activeTool === 'flip' || activeTool === 'sticker') {
-              draggingStickerRef.current = { id: st.id, pointerId: e.pointerId };
-            }
-          }}
-          onDoubleClick={(e) => {
-            if (!interactive || st.kind !== 'note') return;
-            e.stopPropagation();
-            setEditingStickerId(st.id);
-          }}
-          className={`group/sticker absolute z-30 ${
-            interactive ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none'
-          }`}
-        >
-          {editingStickerId === st.id && st.kind === 'note' ? (
-            <textarea
-              autoFocus
-              rows={3}
-              value={st.text || ''}
-              onClick={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              onChange={(e) => {
-                const val = e.target.value;
-                onUpdatePageAnnotations(pageNumber, {
-                  ...annotations,
-                  stickers: annotations.stickers.map((x) => (x.id === st.id ? { ...x, text: val } : x)),
-                });
-              }}
-              onBlur={() => setEditingStickerId(null)}
-              className="w-32 rounded-md bg-[#FEF08A] text-[#422006] text-[11px] font-medium p-2 shadow-lg border-2 border-[#CA8A04] outline-none resize-none"
-            />
-          ) : (
-            <StickerGraphic kind={st.kind} text={st.text} />
-          )}
+      {/* Placed Stickers & Sticky Notes (Always Draggable & Optimized Resizing After Applying) */}
+      {annotations.stickers.map((st) => {
+        const isLive = liveSticker?.id === st.id;
+        const curX = isLive && liveSticker?.x !== undefined ? liveSticker.x : st.x;
+        const curY = isLive && liveSticker?.y !== undefined ? liveSticker.y : st.y;
+        const curScale = isLive && liveSticker?.scale !== undefined ? liveSticker.scale : st.scale || 1;
 
-          {interactive && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
+        const isSelected = selectedStickerId === st.id;
+        const isResizing = resizingStickerId === st.id;
+        const showControls = interactive && (isSelected || isResizing);
+
+        // Unscaled control frame tracks the sticker's visual size with a safe minimum so handles NEVER collide when small
+        const baseW = st.kind === 'note' ? 112 : 56;
+        const baseH = st.kind === 'note' ? 76 : 56;
+        const frameW = Math.max(46, Math.round(baseW * curScale) + 10);
+        const frameH = Math.max(46, Math.round(baseH * curScale) + 10);
+        const baseRadius = Math.hypot(baseW / 2, baseH / 2);
+
+        const startCornerResize = (corner: 'br' | 'bl') => (e: React.PointerEvent<HTMLButtonElement>) => {
+          e.stopPropagation();
+          e.preventDefault();
+          setSelectedStickerId(st.id);
+          const diag = Math.SQRT1_2;
+          resizingStickerRef.current = {
+            id: st.id,
+            pointerId: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            ux: corner === 'br' ? diag : -diag,
+            uy: diag,
+            baseRadius,
+            startScale: curScale,
+          };
+          setResizingStickerId(st.id);
+        };
+
+        return (
+          <div
+            key={st.id}
+            data-sticker-id={st.id}
+            style={{
+              left: `${curX * 100}%`,
+              top: `${curY * 100}%`,
+              width: `${frameW}px`,
+              height: `${frameH}px`,
+              transform: 'translate(-50%, -50%)',
+              touchAction: 'none',
+            }}
+            onPointerDown={(e) => {
+              if (!interactive) return;
+              e.stopPropagation();
+              if (activeTool === 'eraser') {
                 onUpdatePageAnnotations(pageNumber, {
                   ...annotations,
                   stickers: annotations.stickers.filter((x) => x.id !== st.id),
                 });
+                if (selectedStickerId === st.id) setSelectedStickerId(null);
+                return;
+              }
+              setSelectedStickerId(st.id);
+              const rect = e.currentTarget.getBoundingClientRect();
+              const centerX = rect.left + rect.width / 2;
+              const centerY = rect.top + rect.height / 2;
+              draggingStickerRef.current = {
+                id: st.id,
+                pointerId: e.pointerId,
+                offsetX: e.clientX - centerX,
+                offsetY: e.clientY - centerY,
+              };
+            }}
+            onDoubleClick={(e) => {
+              if (!interactive || st.kind !== 'note') return;
+              e.stopPropagation();
+              setEditingStickerId(st.id);
+            }}
+            className={`group/sticker absolute flex items-center justify-center rounded-xl transition-shadow ${
+              showControls ? 'z-40' : 'z-30'
+            } ${
+              interactive ? 'pointer-events-auto cursor-grab active:cursor-grabbing' : 'pointer-events-none'
+            } ${
+              showControls
+                ? 'ring-1 ring-dashed ring-[#A3265B]/85 dark:ring-[#F56498]/95'
+                : 'hover:ring-1 hover:ring-dashed hover:ring-[#A3265B]/55 dark:hover:ring-[#F56498]/65'
+            }`}
+          >
+            {/* Scaled & Rotated Sticker Graphic (independent from unscaled UI handles) */}
+            <div
+              data-sticker-graphic={st.id}
+              style={{
+                transform: `rotate(${st.rotation}deg) scale(${curScale})`,
+                transformOrigin: 'center',
+                willChange: isLive ? 'transform' : undefined,
               }}
-              aria-label="Remove sticker"
-              className="opacity-0 group-hover/sticker:opacity-100 transition-opacity absolute -top-2 -right-2 w-5 h-5 rounded-full bg-[#1F1A1E] text-white text-[10px] font-bold flex items-center justify-center shadow cursor-pointer"
+              className="flex items-center justify-center shrink-0"
             >
-              ×
-            </button>
-          )}
-        </div>
-      ))}
+              {editingStickerId === st.id && st.kind === 'note' ? (
+                <textarea
+                  autoFocus
+                  rows={3}
+                  value={st.text || ''}
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    onUpdatePageAnnotations(pageNumber, {
+                      ...annotations,
+                      stickers: annotations.stickers.map((x) => (x.id === st.id ? { ...x, text: val } : x)),
+                    });
+                  }}
+                  onBlur={() => setEditingStickerId(null)}
+                  className="w-32 rounded-md bg-[#FEF08A] text-[#422006] text-[11px] font-medium p-2 shadow-lg border-2 border-[#CA8A04] outline-none resize-none"
+                />
+              ) : (
+                <StickerGraphic kind={st.kind} text={st.text} />
+              )}
+            </div>
+
+            {interactive && (
+              <>
+                {/* Remove Sticker Button (Top-Right, always crisp native size) */}
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onUpdatePageAnnotations(pageNumber, {
+                      ...annotations,
+                      stickers: annotations.stickers.filter((x) => x.id !== st.id),
+                    });
+                    if (selectedStickerId === st.id) setSelectedStickerId(null);
+                  }}
+                  aria-label="Remove sticker"
+                  className={`${
+                    showControls ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover/sticker:opacity-100 group-hover/sticker:scale-100'
+                  } transition-all absolute -top-2.5 -right-2.5 w-5 h-5 rounded-full bg-[#1F1A1E] hover:bg-[#BA1A1A] text-white text-[11px] font-bold flex items-center justify-center shadow-md cursor-pointer z-10`}
+                >
+                  ×
+                </button>
+
+                {/* Primary Drag-to-Resize Corner Handle (Bottom-Right, monotonic shrink/grow) */}
+                <button
+                  type="button"
+                  onPointerDown={startCornerResize('br')}
+                  onClick={(e) => e.stopPropagation()}
+                  title="Drag inward to shrink, outward to enlarge"
+                  aria-label="Drag corner to resize sticker"
+                  className={`${
+                    showControls ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover/sticker:opacity-100 group-hover/sticker:scale-100'
+                  } transition-all absolute -bottom-2.5 -right-2.5 w-6 h-6 rounded-full bg-[#A3265B] dark:bg-[#F56498] text-white dark:text-[#1A0814] border-2 border-white dark:border-[#1B1726] flex items-center justify-center shadow-md cursor-nwse-resize z-10`}
+                >
+                  <svg viewBox="0 0 12 12" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2.5 2.5L9.5 9.5" />
+                    <path d="M9.5 5.5V9.5H5.5" />
+                    <path d="M2.5 6.5V2.5H6.5" />
+                  </svg>
+                </button>
+
+                {/* Secondary Drag-to-Resize Corner Handle (Bottom-Left) */}
+                <button
+                  type="button"
+                  onPointerDown={startCornerResize('bl')}
+                  onClick={(e) => e.stopPropagation()}
+                  title="Drag inward to shrink, outward to enlarge"
+                  aria-label="Drag left corner to resize sticker"
+                  className={`${
+                    showControls ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover/sticker:opacity-100 group-hover/sticker:scale-100'
+                  } transition-all absolute -bottom-2 -left-2 w-4.5 h-4.5 rounded-full bg-white dark:bg-[#231E2E] border-2 border-[#A3265B] dark:border-[#F56498] shadow cursor-nesw-resize z-10`}
+                />
+
+                {/* Precision Resize Bar (Stays pinned open while selected, flips below if near top edge) */}
+                {showControls && (
+                  <div
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    className={`absolute ${
+                      curY < 0.14 ? '-bottom-10' : '-top-10'
+                    } left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-[#1F1A1E]/95 dark:bg-[#16131F]/95 text-white px-2 py-1 shadow-xl border border-white/15 whitespace-nowrap z-20`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => adjustStickerScale(st.id, -0.15)}
+                      disabled={curScale <= 0.25}
+                      aria-label="Shrink sticker"
+                      title="Decrease size"
+                      className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/25 disabled:opacity-35 flex items-center justify-center text-xs font-bold leading-none cursor-pointer"
+                    >
+                      −
+                    </button>
+
+                    <input
+                      type="range"
+                      min={25}
+                      max={350}
+                      step={5}
+                      value={Math.round(curScale * 100)}
+                      onChange={(e) => setStickerScale(st.id, Number(e.target.value) / 100)}
+                      aria-label="Sticker size percentage"
+                      className="w-16 h-1 accent-[#F56498] cursor-pointer"
+                    />
+
+                    <button
+                      type="button"
+                      onDoubleClick={() => setStickerScale(st.id, 1)}
+                      title="Double-click to reset to 100%"
+                      className="fx-lemon text-[9px] min-w-[30px] text-center text-[#FFB9F9] cursor-pointer"
+                    >
+                      {Math.round(curScale * 100)}%
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => adjustStickerScale(st.id, 0.15)}
+                      disabled={curScale >= 3.5}
+                      aria-label="Enlarge sticker"
+                      title="Increase size"
+                      className="w-5 h-5 rounded-full bg-white/10 hover:bg-white/25 disabled:opacity-35 flex items-center justify-center text-xs font-bold leading-none cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 };

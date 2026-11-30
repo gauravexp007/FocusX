@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   ArrowUpRight,
   BookOpen,
   Check,
+  CheckCircle2,
+  ChevronDown,
   Clock,
   Compass,
   FileText,
@@ -38,7 +40,14 @@ import {
   SegmentedControl,
   staggerContainer,
 } from './MotionPrimitives';
-import { GsapMagneticButton, GsapSplitHeading } from '../utils/gsapMotion';
+import { GsapMagneticButton } from '../utils/gsapMotion';
+import {
+  TASK_ADD_ANIM_MS,
+  TASK_DUST_DURATION_MS,
+  TaskAddGlowOverlay,
+  TaskDustBurst,
+} from './TaskDustEffects';
+import { ClockTimePopoverTrigger } from './ClockTimePicker';
 
 interface OverviewSectionProps {
   preferences: UserPreferences;
@@ -51,6 +60,7 @@ interface OverviewSectionProps {
   todayHours: number;
   weeklyChartData: Array<{ day: string; hours: number; isToday?: boolean }>;
   onNavigate: (section: SectionId) => void;
+  onAddTask: (task: Omit<AcademicTask, 'id'>) => void;
   onToggleTask: (id: string) => void;
   onOpenArtifact: (artifact: HandwritingArtifact) => void;
   timerSecondsLeft: number;
@@ -93,6 +103,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   todayHours,
   weeklyChartData,
   onNavigate,
+  onAddTask,
   onToggleTask,
   onOpenArtifact,
   timerSecondsLeft,
@@ -109,6 +120,90 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   onStartQuickPomodoro,
 }) => {
   const [vitalsRange, setVitalsRange] = useState<'today' | 'week' | 'month'>('month');
+  const [quickTaskTitle, setQuickTaskTitle] = useState('');
+  const [quickTaskTime, setQuickTaskTime] = useState('09:30 AM');
+  const [showCompletedGroup, setShowCompletedGroup] = useState(true);
+  const [completingIds, setCompletingIds] = useState<Record<string, boolean>>({});
+  const dustTimersRef = useRef<Record<string, number>>({});
+
+  const knownTaskIdsRef = useRef<Set<string>>(new Set(tasks.map((t) => t.id)));
+  const [newlyAddedIds, setNewlyAddedIds] = useState<Record<string, boolean>>({});
+  const addTimersRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    const incoming: string[] = [];
+    for (const task of tasks) {
+      if (!knownTaskIdsRef.current.has(task.id)) {
+        knownTaskIdsRef.current.add(task.id);
+        incoming.push(task.id);
+      }
+    }
+    if (incoming.length > 0) {
+      setNewlyAddedIds((prev) => {
+        const next = { ...prev };
+        for (const id of incoming) next[id] = true;
+        return next;
+      });
+      for (const id of incoming) {
+        if (addTimersRef.current[id]) {
+          window.clearTimeout(addTimersRef.current[id]);
+        }
+        addTimersRef.current[id] = window.setTimeout(() => {
+          setNewlyAddedIds((prev) => {
+            if (!prev[id]) return prev;
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
+          delete addTimersRef.current[id];
+        }, TASK_ADD_ANIM_MS);
+      }
+    }
+  }, [tasks]);
+
+  useEffect(() => {
+    const dustMap = dustTimersRef.current;
+    const addMap = addTimersRef.current;
+    return () => {
+      Object.values(dustMap).forEach((timerId) => window.clearTimeout(timerId));
+      Object.values(addMap).forEach((timerId) => window.clearTimeout(timerId));
+    };
+  }, []);
+
+  const handleToggleChecklistTask = (task: AcademicTask) => {
+    if (task.status !== 'done') {
+      if (completingIds[task.id]) return;
+      setCompletingIds((prev) => ({ ...prev, [task.id]: true }));
+      dustTimersRef.current[task.id] = window.setTimeout(() => {
+        onToggleTask(task.id);
+        setCompletingIds((prev) => {
+          const next = { ...prev };
+          delete next[task.id];
+          return next;
+        });
+        delete dustTimersRef.current[task.id];
+      }, TASK_DUST_DURATION_MS);
+    } else {
+      onToggleTask(task.id);
+    }
+  };
+
+  const handleQuickChecklistAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickTaskTitle.trim()) return;
+    const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    onAddTask({
+      title: quickTaskTitle.trim(),
+      dueDate: '2026-11-29',
+      dueLabel: `Due ${todayLabel}`,
+      dueTime: quickTaskTime,
+      priority: 'medium',
+      status: 'todo',
+      estimatedBlocks: 2,
+      completedBlocks: 0,
+    });
+    setQuickTaskTitle('');
+  };
 
   const dailyPct = Math.min(100, Math.round((todayHours / preferences.dailyGoalHours) * 100));
   const radialCircumference = 2 * Math.PI * 40;
@@ -144,33 +239,41 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
       animate="show"
       className="flex flex-col gap-6 lg:gap-8"
     >
-      {/* 1. Personalized Welcome Banner & Daily Focus Goal */}
+      {/* 1. Personalized Welcome Banner & Daily Focus Goal (No Wobble + Luxury Editorial Typography + Neumorphism) */}
       <motion.section
         variants={flowItem}
+        data-no-wobble="true"
         className="relative overflow-hidden rounded-3xl fx-surface-tinted p-6 lg:p-8"
       >
-        <div className="absolute -right-14 -top-16 w-72 h-72 rounded-full bg-[#FFB9F9]/25 dark:bg-[#F56498]/15 blur-3xl pointer-events-none" />
-        <div className="absolute right-44 -bottom-24 w-64 h-64 rounded-full bg-[#BAE8FF]/30 dark:bg-[#38BDF8]/10 blur-3xl pointer-events-none" />
+        <div className="absolute -right-14 -top-16 w-72 h-72 rounded-full bg-[#FFB9F9]/20 dark:bg-[#F56498]/12 blur-3xl pointer-events-none" />
+        <div className="absolute right-44 -bottom-24 w-64 h-64 rounded-full bg-[#BAE8FF]/22 dark:bg-[#38BDF8]/8 blur-3xl pointer-events-none" />
 
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex flex-col gap-2.5 max-w-xl">
             <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-[#574146] dark:text-[#B5A8B2]">
-              <span className="inline-flex items-center gap-1 font-semibold text-[#92400E] dark:text-[#FCD34D]">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#92400E] dark:text-[#FCD34D]">
                 <Flame className="w-3.5 h-3.5 text-[#D97706] dark:text-[#FBBF24]" />
-                {streakDays}-Day Study Streak
+                <span className="tabular-nums">{streakDays}</span>
+                <span className="fx-luxury-subtitle text-sm not-italic font-semibold tracking-wide">
+                  Day Study Streak
+                </span>
               </span>
               <span aria-hidden="true">·</span>
-              <span>
+              <span className="fx-luxury-kicker text-[#7B646D] dark:text-[#B5A8B2]">
                 Term {preferences.termLabel} · Week {preferences.termWeek}
               </span>
             </div>
 
-            <GsapSplitHeading
-              as="h1"
-              text={`Welcome back, ${firstName}`}
-              highlightLastWord
-              className="fx-lemon text-xl sm:text-2xl lg:text-[30px] font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tracking-wide leading-tight"
-            />
+            {/* Luxury Editorial Greeting + Preserved LEMON MILK Bold User Name */}
+            <h1 className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 leading-tight">
+              <span className="fx-luxury-heading italic font-semibold text-3xl sm:text-4xl lg:text-[42px] text-[#261B23] dark:text-[#F4EAF0]">
+                Welcome back,
+              </span>
+              <span className="fx-lemon text-xl sm:text-2xl lg:text-[28px] font-bold tracking-wider text-[#A3265B] dark:text-[#FFB9F9]">
+                {firstName}
+              </span>
+            </h1>
+
             <p className="text-sm text-[#574146] dark:text-[#C4B7C1] leading-relaxed">
               You have completed{' '}
               <strong className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] tabular-nums">
@@ -187,7 +290,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <GsapMagneticButton
                 type="button"
                 onClick={onStartQuickPomodoro}
-                className="inline-flex items-center gap-2 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] text-xs font-semibold px-4 py-2.5 rounded-xl transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+                className="inline-flex items-center gap-2 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] text-xs font-semibold px-4 py-2.5 rounded-xl transition-all cursor-pointer whitespace-nowrap shadow-[4px_4px_12px_rgba(163,38,91,0.22),-3px_-3px_10px_rgba(255,255,255,0.75)] dark:shadow-[4px_4px_14px_rgba(6,4,10,0.65),-3px_-3px_10px_rgba(245,100,152,0.18)]"
               >
                 <Play className="w-4 h-4 fill-current" />
                 Start Pomodoro ({preferences.defaultFocusMinutes}m)
@@ -197,7 +300,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 whileHover={{ y: -1 }}
                 whileTap={{ scale: 0.97 }}
                 onClick={() => onNavigate('tasks')}
-                className="inline-flex items-center gap-2 bg-white/90 dark:bg-[#25202D] hover:bg-[#F6EBF1] dark:hover:bg-[#2F2939] text-[#1F1A1E] dark:text-[#F5EFF3] border border-[#EAE0E5] dark:border-[#363041] text-xs font-semibold px-4 py-2.5 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-2 fx-neu-raised text-[#1F1A1E] dark:text-[#F5EFF3] text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer whitespace-nowrap"
               >
                 Review Task Queue
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -205,15 +308,15 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             </div>
           </div>
 
-          {/* Animated Radial Target Dial */}
+          {/* Sculpted Neumorphic Radial Target Dial */}
           <motion.button
             type="button"
             whileHover={{ y: -2 }}
             whileTap={{ scale: 0.99 }}
             onClick={() => onNavigate('analytics')}
-            className="text-left flex items-center gap-5 bg-white/95 dark:bg-[#221D2A]/95 border border-[#EAE0E5] dark:border-[#322C3C] p-4 rounded-2xl self-start lg:self-center shadow-xs hover:border-[#F56498]/50 transition-colors cursor-pointer"
+            className="text-left flex items-center gap-5 fx-neu-inset p-4 rounded-2xl self-start lg:self-center transition-all cursor-pointer"
           >
-            <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+            <div className="relative w-24 h-24 rounded-full fx-neu-raised flex items-center justify-center shrink-0">
               <svg className="w-24 h-24 -rotate-90" viewBox="0 0 100 100">
                 <circle
                   cx="50"
@@ -221,8 +324,8 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                   r="40"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="8"
-                  className="text-[#F0E5EB] dark:text-[#332C3D]"
+                  strokeWidth="7.5"
+                  className="text-[#DDD6E4] dark:text-[#2A2438]"
                 />
                 <motion.circle
                   cx="50"
@@ -230,7 +333,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                   r="40"
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="8"
+                  strokeWidth="7.5"
                   strokeLinecap="round"
                   strokeDasharray={radialCircumference}
                   initial={{ strokeDashoffset: radialCircumference }}
@@ -243,16 +346,16 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 <span className="font-mono text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tabular-nums leading-none">
                   {dailyPct}%
                 </span>
-                <span className="text-[10px] text-[#8A7177] dark:text-[#9D8F99] mt-1 font-medium">
+                <span className="text-[10px] text-[#7D666F] dark:text-[#A89AA4] mt-1 font-medium">
                   Daily Goal
                 </span>
               </div>
             </div>
 
             <div className="flex flex-col gap-1 pr-2">
-              <span className="text-xs font-medium text-[#8A7177] dark:text-[#9D8F99]">Logged Today</span>
+              <span className="fx-luxury-kicker text-[#7D666F] dark:text-[#A89AA4]">Logged Today</span>
               <div className="flex items-baseline gap-1 tabular-nums">
-                <span className="font-display text-2xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                <span className="font-mono text-2xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
                   {todayHours.toFixed(1)}h
                 </span>
                 <span className="text-xs text-[#8A7177] dark:text-[#9D8F99]">
@@ -273,7 +376,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         {/* Academic Vitals 2x2 */}
         <div className="lg:col-span-7 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+            <h2 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
               Academic Vitals
             </h2>
             <SegmentedControl
@@ -379,10 +482,10 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         {/* Quick Actions 2x2 */}
         <div className="lg:col-span-5 flex flex-col gap-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+            <h2 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
               Quick Actions
             </h2>
-            <span className="text-xs text-[#8A7177] dark:text-[#9D8F99]">Jump to studio</span>
+            <span className="fx-luxury-subtitle text-sm text-[#7D666F] dark:text-[#A89AA4]">Curated studios</span>
           </div>
 
           <div className="grid grid-cols-2 gap-4 flex-1">
@@ -456,7 +559,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               {timerRunning && (
                 <span className="w-2 h-2 rounded-full bg-[#006948] dark:bg-[#6EE7B7] animate-pulse" />
               )}
-              <h2 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+              <h2 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
                 Live Focus Studio
               </h2>
             </div>
@@ -483,7 +586,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                   }`}
                 />
               )}
-              <div className="relative w-52 h-52 rounded-full bg-white dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] flex items-center justify-center shadow-inner">
+              <div className="relative w-52 h-52 rounded-full fx-neu-inset flex items-center justify-center">
                 <svg className="absolute inset-0 w-full h-full -rotate-90 p-2" viewBox="0 0 100 100">
                   <circle
                     cx="50"
@@ -532,7 +635,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 whileTap={{ scale: 0.9 }}
                 onClick={onResetTimer}
                 aria-label="Reset timer"
-                className="w-10 h-10 rounded-full bg-white dark:bg-[#25202D] border border-[#EAE0E5] dark:border-[#363041] text-[#574146] dark:text-[#C4B7C1] hover:text-[#1F1A1E] dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full fx-neu-raised text-[#574146] dark:text-[#C4B7C1] hover:text-[#1F1A1E] dark:hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
               </motion.button>
@@ -541,7 +644,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 whileHover={{ y: -1 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={onToggleTimer}
-                className="flex-1 max-w-[200px] flex items-center justify-center gap-2 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] font-semibold text-sm py-2.5 px-5 rounded-xl transition-colors cursor-pointer shadow-xs"
+                className="flex-1 max-w-[200px] flex items-center justify-center gap-2 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] font-semibold text-sm py-2.5 px-5 rounded-xl transition-all cursor-pointer shadow-[4px_4px_12px_rgba(163,38,91,0.22),-3px_-3px_10px_rgba(255,255,255,0.72)] dark:shadow-[4px_4px_14px_rgba(6,4,10,0.65)]"
               >
                 {timerRunning ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
                 <span>{timerRunning ? 'Pause Focus' : 'Start Focus'}</span>
@@ -552,7 +655,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 onClick={onSkipTimer}
                 aria-label="Switch interval"
                 title="Switch between Focus and Break"
-                className="w-10 h-10 rounded-full bg-white dark:bg-[#25202D] border border-[#EAE0E5] dark:border-[#363041] text-[#574146] dark:text-[#C4B7C1] hover:text-[#1F1A1E] dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full fx-neu-raised text-[#574146] dark:text-[#C4B7C1] hover:text-[#1F1A1E] dark:hover:text-white flex items-center justify-center cursor-pointer"
               >
                 <SkipForward className="w-4 h-4" />
               </motion.button>
@@ -593,7 +696,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             </div>
 
             {/* Soundscape chooser */}
-            <div className="flex items-center justify-between bg-white dark:bg-[#221D2A] border border-[#EAE0E5] dark:border-[#322C3C] px-3.5 py-2.5 rounded-xl">
+            <div className="flex items-center justify-between fx-neu-inset px-3.5 py-2.5 rounded-xl">
               <span className="flex items-center gap-2 text-xs text-[#574146] dark:text-[#C4B7C1]">
                 <Headphones className="w-4 h-4 text-[#006782] dark:text-[#7DD3FC]" />
                 <span>Soundscape</span>
@@ -621,8 +724,8 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           <section className="fx-card rounded-2xl p-6 flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                  Today & Weekly Study Time
+                <h2 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                  Today &amp; Weekly Study Time
                 </h2>
                 <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5 tabular-nums">
                   Today: {todayHours.toFixed(1)}h · Weekly Total: {weeklyTotalHours.toFixed(1)}h
@@ -676,15 +779,18 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             </div>
           </section>
 
-          {/* Active To-Do Preview */}
-          <section className="fx-card rounded-2xl p-6 flex flex-col gap-4 flex-1">
+          {/* Active To-Do Preview (No Wobble, Dust Completion, Separated Completed Group, Unique Add Animation) */}
+          <section
+            data-no-wobble="true"
+            className="fx-card rounded-2xl p-6 flex flex-col gap-4 flex-1"
+          >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                <h2 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
                   Priority Study Checklist
                 </h2>
                 <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5 tabular-nums">
-                  {activeTasks.length} pending · {completedTasks.length} completed today
+                  {activeTasks.length} remaining · {completedTasks.length} completed
                 </p>
               </div>
               <motion.button
@@ -698,71 +804,190 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               </motion.button>
             </div>
 
-            <div className="flex flex-col divide-y divide-[#F0E5EB] dark:divide-[#2B2533]">
-              {tasks.slice(0, 4).map((task) => {
-                const done = task.status === 'done';
-                return (
-                  <motion.div
-                    layout
-                    key={task.id}
-                    className="py-2.5 flex items-center justify-between gap-3 group"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onToggleTask(task.id)}
-                      className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                    >
-                      <motion.span
-                        whileTap={{ scale: 0.85 }}
-                        className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors border ${
-                          done
-                            ? 'bg-[#006948] border-[#006948] text-white dark:bg-[#58CD9B] dark:border-[#58CD9B] dark:text-[#072116]'
-                            : 'border-[#C9B8C2] dark:border-[#4A4154] group-hover:border-[#A3265B] dark:group-hover:border-[#F56498]'
+            {/* Inline Quick-Add directly inside Checklist with Clock Time Picker */}
+            <form onSubmit={handleQuickChecklistAdd} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <div className="fx-neu-inset flex items-center gap-2 rounded-xl px-3 py-1.5 flex-1 min-w-[140px] focus-within:ring-1 focus-within:ring-[#A3265B]/45">
+                <Plus className="w-3.5 h-3.5 text-[#A3265B] dark:text-[#F56498] shrink-0" />
+                <input
+                  type="text"
+                  value={quickTaskTitle}
+                  onChange={(e) => setQuickTaskTitle(e.target.value)}
+                  placeholder="Quick add a priority task..."
+                  className="w-full bg-transparent text-xs text-[#1F1A1E] dark:text-[#F5EFF3] placeholder:text-[#8A7177] outline-none"
+                />
+              </div>
+              <ClockTimePopoverTrigger
+                value={quickTaskTime}
+                onChange={setQuickTaskTime}
+                align="right"
+              />
+              <motion.button
+                type="submit"
+                whileTap={{ scale: 0.94 }}
+                disabled={!quickTaskTitle.trim()}
+                className="fx-neu-raised px-3 py-2 rounded-xl text-xs font-semibold text-[#A3265B] dark:text-[#FFB1C6] disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                Add
+              </motion.button>
+            </form>
+
+            {/* Remaining Tasks Only */}
+            <div className="flex flex-col divide-y divide-[#E3DCEB] dark:divide-[#2B2536]">
+              {activeTasks.length === 0 ? (
+                <p className="py-4 text-center text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                  All priority tasks completed — add one above to keep momentum.
+                </p>
+              ) : (
+                <AnimatePresence initial={false}>
+                  {activeTasks.slice(0, 5).map((task) => {
+                    const isDissolving = Boolean(completingIds[task.id]);
+                    const isNewlyAdded = Boolean(newlyAddedIds[task.id]);
+                    return (
+                      <motion.div
+                        layout
+                        key={task.id}
+                        initial={
+                          isNewlyAdded
+                            ? { opacity: 0, y: -14, rotateX: -26, scale: 0.96, transformPerspective: 850 }
+                            : { opacity: 0, y: 6 }
+                        }
+                        animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1, transformPerspective: 850 }}
+                        exit={{ opacity: 0, height: 0 }}
+                        transition={
+                          isNewlyAdded
+                            ? { type: 'spring', stiffness: 320, damping: 24 }
+                            : { duration: 0.2, ease: FLOW_EASE }
+                        }
+                        style={{ transformOrigin: 'top center' }}
+                        className={`relative py-2.5 px-1.5 -mx-1.5 flex items-center justify-between gap-3 group ${
+                          isDissolving ? 'pointer-events-none overflow-visible' : ''
+                        } ${
+                          isNewlyAdded
+                            ? 'bg-[#F8ECF5]/80 dark:bg-[#2A2034]/85 rounded-xl ring-1 ring-[#F56498]/35'
+                            : ''
                         }`}
                       >
-                        <AnimatePresence>
-                          {done && (
-                            <motion.span
-                              initial={{ scale: 0, rotate: -20 }}
-                              animate={{ scale: 1, rotate: 0 }}
-                              exit={{ scale: 0 }}
-                              transition={FLOW_SPRING}
-                            >
-                              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                            </motion.span>
-                          )}
-                        </AnimatePresence>
-                      </motion.span>
-                      <div className="min-w-0">
+                        {isNewlyAdded && !isDissolving && <TaskAddGlowOverlay />}
+                        {isDissolving && <TaskDustBurst />}
+
                         <div
-                          className={`text-sm font-medium truncate transition-colors ${
-                            done
-                              ? 'line-through text-[#8A7177] dark:text-[#7D717C]'
-                              : 'text-[#1F1A1E] dark:text-[#F5EFF3]'
+                          className={`flex items-center justify-between gap-3 w-full ${
+                            isDissolving ? 'fx-task-dissolve' : ''
                           }`}
                         >
-                          {task.title}
+                          <button
+                            type="button"
+                            disabled={isDissolving}
+                            onClick={() => handleToggleChecklistTask(task)}
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <motion.span
+                              whileTap={{ scale: 0.85 }}
+                              className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-colors border ${
+                                isDissolving
+                                  ? 'bg-[#006948] border-[#006948] text-white dark:bg-[#58CD9B] dark:border-[#58CD9B] dark:text-[#072116]'
+                                  : 'border-[#C9B8C2] dark:border-[#4A4154] group-hover:border-[#A3265B] dark:group-hover:border-[#F56498]'
+                              }`}
+                            >
+                              {isDissolving && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                            </motion.span>
+                            <div className="min-w-0">
+                              <div
+                                className={`text-sm font-medium truncate transition-colors ${
+                                  isDissolving
+                                    ? 'line-through text-[#8A7177] dark:text-[#7D717C]'
+                                    : 'text-[#1F1A1E] dark:text-[#F5EFF3]'
+                                }`}
+                              >
+                                {task.title}
+                              </div>
+                              <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] truncate flex items-center gap-1.5">
+                                <span>
+                                  {[task.subject, task.dueLabel].filter(Boolean).join(' · ')}
+                                </span>
+                                {task.dueTime && (
+                                  <span className="inline-flex items-center gap-0.5 text-[#A3265B] dark:text-[#FFB1C6] fx-lemon text-[10px]">
+                                    <Clock className="w-2.5 h-2.5" />
+                                    {task.dueTime}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                          <span
+                            className={`text-xs font-semibold shrink-0 capitalize ${
+                              task.priority === 'high'
+                                ? 'text-[#BA1A1A] dark:text-[#FCA5A5]'
+                                : task.priority === 'medium'
+                                  ? 'text-[#B45309] dark:text-[#FCD34D]'
+                                  : 'text-[#8A7177] dark:text-[#9D8F99]'
+                            }`}
+                          >
+                            {task.priority}
+                          </span>
                         </div>
-                        <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] truncate">
-                          {task.subject} · {task.dueLabel}
-                        </div>
-                      </div>
-                    </button>
-                    <span
-                      className={`text-xs font-semibold shrink-0 capitalize ${
-                        task.priority === 'high'
-                          ? 'text-[#BA1A1A] dark:text-[#FCA5A5]'
-                          : task.priority === 'medium'
-                            ? 'text-[#B45309] dark:text-[#FCD34D]'
-                            : 'text-[#8A7177] dark:text-[#9D8F99]'
-                      }`}
-                    >
-                      {task.priority}
-                    </span>
-                  </motion.div>
-                );
-              })}
+                      </motion.div>
+                    );
+                  })}
+                </AnimatePresence>
+              )}
             </div>
+
+            {/* Completed Tasks — Strictly Grouped Together Separately */}
+            {completedTasks.length > 0 && (
+              <div className="fx-neu-inset rounded-xl p-3 flex flex-col gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCompletedGroup((prev) => !prev)}
+                  className="flex items-center justify-between gap-2 w-full text-left cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#006948] dark:text-[#58CD9B]">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Completed ({completedTasks.length})
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#8A7177] transition-transform duration-200 ${
+                      showCompletedGroup ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                <AnimatePresence initial={false}>
+                  {showCompletedGroup && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2, ease: FLOW_EASE }}
+                      className="flex flex-col divide-y divide-[#DBD4E5] dark:divide-[#272133]"
+                    >
+                      {completedTasks.slice(0, 4).map((task) => (
+                        <div
+                          key={task.id}
+                          className="py-1.5 flex items-center justify-between gap-2"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleToggleChecklistTask(task)}
+                            className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer group"
+                          >
+                            <span className="w-4 h-4 rounded-md bg-[#006948] dark:bg-[#58CD9B] text-white dark:text-[#072116] flex items-center justify-center shrink-0">
+                              <Check className="w-3 h-3 stroke-[2.5]" />
+                            </span>
+                            <span className="text-xs font-medium line-through text-[#8A7177] dark:text-[#8E818D] truncate group-hover:text-[#574146] dark:group-hover:text-[#C4B7C1] transition-colors">
+                              {task.title}
+                            </span>
+                          </button>
+                          <span className="text-[11px] text-[#8A7177] dark:text-[#7D717C] shrink-0">
+                            {task.dueTime || task.subject || task.dueLabel}
+                          </span>
+                        </div>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
           </section>
         </div>
       </motion.div>
@@ -773,7 +998,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         <section className="lg:col-span-6 fx-card rounded-2xl p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+              <h3 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
                 Reading Progress
               </h3>
               <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
@@ -813,7 +1038,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                       {read}/{total} p · {pctLabel}
                     </span>
                   </div>
-                  <div className="w-full h-2 rounded-full bg-[#F0E5EB] dark:bg-[#2E2836] overflow-hidden">
+                  <div className="w-full h-2.5 rounded-full fx-neu-inset overflow-hidden">
                     <motion.div
                       initial={{ scaleX: 0 }}
                       animate={{ scaleX: exactFrac }}
@@ -832,7 +1057,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         <section className="lg:col-span-6 fx-card rounded-2xl p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+              <h3 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
                 Upcoming Deadlines
               </h3>
               <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
@@ -861,7 +1086,9 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                     {item.title}
                   </div>
                   <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5 truncate">
-                    {item.subject} · {item.estimatedBlocks} focus blocks est.
+                    {[item.subject, item.dueTime, `${item.estimatedBlocks} focus blocks est.`]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </div>
                 </div>
                 <span
@@ -883,7 +1110,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
       <motion.section variants={flowItem} className="fx-card rounded-2xl p-6 flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+            <h3 className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
               Recent Handwriting Studio Sheets
             </h3>
             <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
@@ -908,7 +1135,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               whileTap={{ scale: 0.985 }}
               transition={FLOW_SPRING}
               onClick={() => onOpenArtifact(art)}
-              className="group text-left rounded-xl border border-[#EAE0E5] dark:border-[#312B3A] overflow-hidden hover:border-[#A3265B]/50 dark:hover:border-[#F56498]/50 transition-colors cursor-pointer bg-[#FCF1F6]/50 dark:bg-[#221D2A]"
+              className="group text-left rounded-xl fx-neu-raised overflow-hidden transition-all cursor-pointer"
             >
               <div className="h-28 p-4 paper-ruled overflow-hidden relative border-b border-[#EAE0E5] dark:border-[#312B3A]">
                 <p

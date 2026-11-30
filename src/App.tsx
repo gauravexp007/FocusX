@@ -360,7 +360,9 @@ export default function App() {
 
   const handleFocusOnTask = (task: AcademicTask) => {
     setLinkedTaskId(task.id);
-    setTimerSubject(task.subject);
+    if (task.subject) {
+      setTimerSubject(task.subject);
+    }
     setTimerMode('focus');
     const secs = preferences.defaultFocusMinutes * 60;
     setTimerTotalSeconds(secs);
@@ -593,6 +595,7 @@ export default function App() {
                     todayHours={todayHours}
                     weeklyChartData={weeklyChartData}
                     onNavigate={handleNavigate}
+                    onAddTask={handleAddTask}
                     onToggleTask={handleToggleTask}
                     onOpenArtifact={handleOpenArtifact}
                     timerSecondsLeft={timerSecondsLeft}

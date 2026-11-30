@@ -177,7 +177,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         id: `task-${task.id}`,
         group: 'Tasks',
         title: task.title,
-        subtitle: `${task.subject} · ${task.dueLabel} — Start focus block`,
+        subtitle: `${[task.subject, task.dueLabel, task.dueTime].filter(Boolean).join(' · ')} — Start focus block`,
         icon: <CheckSquare className="w-4 h-4" />,
         action: () => onFocusTask(task),
       }));
