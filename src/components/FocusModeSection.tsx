@@ -384,7 +384,8 @@ export const FocusModeSection: React.FC<FocusModeSectionProps> = ({
                 <option value="">No specific task linked</option>
                 {openTasks.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.title} ({t.subject})
+                    {t.title}
+                    {t.subject ? ` (${t.subject})` : t.dueTime ? ` (${t.dueTime})` : ''}
                   </option>
                 ))}
               </select>

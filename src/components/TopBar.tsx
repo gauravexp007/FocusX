@@ -55,7 +55,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   timerFormatted,
 }) => {
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 h-16 bg-[#FFF8FB]/85 dark:bg-[#110E15]/85 backdrop-blur-xl border-b border-[#EAE0E5]/90 dark:border-[#2B2533]/90">
+    <header className="fixed top-0 left-0 right-0 z-40 h-16 bg-[#ece9f0]/90 dark:bg-[#191622]/90 backdrop-blur-xl border-b border-white/55 dark:border-white/[0.05] shadow-[0_6px_18px_-8px_rgba(140,128,155,0.35)] dark:shadow-[0_8px_22px_-8px_rgba(4,2,8,0.75)]">
       <div className="h-full w-full px-4 lg:px-6 flex items-center justify-between gap-4">
         {/* Zone 1: Menu + FocusX Emblem & Animated Breadcrumb */}
         <div className="flex items-center gap-3 shrink-0">
@@ -111,7 +111,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Zone 2: Interactive Search & Command Palette Launcher */}
         <div className="flex-1 max-w-md hidden md:flex items-center">
-          <div className="w-full flex items-center bg-[#FCF1F6]/90 dark:bg-[#1E1A24]/90 border border-[#EAE0E5] dark:border-[#312B3A] px-3.5 py-2 rounded-xl focus-within:border-[#A3265B] dark:focus-within:border-[#F56498] focus-within:shadow-[0_0_0_3px_rgba(245,100,152,0.12)] transition-all">
+          <div className="w-full flex items-center fx-neu-inset px-3.5 py-2 rounded-xl focus-within:ring-2 focus-within:ring-[#A3265B]/35 dark:focus-within:ring-[#F56498]/40 transition-all">
             <Search className="w-4 h-4 text-[#8A7177] dark:text-[#9D8F99] mr-2.5 shrink-0" />
             <input
               type="text"

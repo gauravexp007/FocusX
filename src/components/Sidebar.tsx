@@ -127,7 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Bottom Term Progress + Preferences */}
       <div className="flex flex-col gap-3 pt-4 border-t border-[#EAE0E5] dark:border-[#2C2634]">
         {!isCompact && (
-          <div className="bg-white/90 dark:bg-[#1E1A24]/90 border border-[#EAE0E5] dark:border-[#312B3A] p-3.5 rounded-xl flex flex-col gap-2">
+          <div className="fx-neu-inset p-3.5 rounded-xl flex flex-col gap-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-[#8A7177] dark:text-[#9D8F99] font-medium">Semester Term</span>
               <span className="font-mono font-semibold text-[#006948] dark:text-[#6EE7B7]">
@@ -179,7 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <>
       {/* Desktop Fixed Sidebar */}
       <aside
-        className={`hidden lg:flex flex-col fixed left-0 top-16 bottom-0 z-30 bg-[#FCF1F6]/85 dark:bg-[#16121C]/85 backdrop-blur-xl border-r border-[#EAE0E5] dark:border-[#2B2533] transition-[width] duration-200 ${
+        className={`hidden lg:flex flex-col fixed left-0 top-16 bottom-0 z-30 bg-[#ece9f0]/92 dark:bg-[#191622]/92 backdrop-blur-xl border-r border-white/55 dark:border-white/[0.05] shadow-[6px_0_20px_-8px_rgba(145,134,160,0.3)] dark:shadow-[6px_0_22px_-8px_rgba(4,2,8,0.7)] transition-[width] duration-200 ${
           collapsed ? 'w-[72px]' : 'w-64'
         }`}
       >

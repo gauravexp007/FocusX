@@ -134,7 +134,7 @@ export function SegmentedControl<T extends string>({
 
   return (
     <div
-      className={`inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl bg-[#F3E7EE]/90 dark:bg-[#221D2A] border border-[#EAE0E5] dark:border-[#322C3C] ${className}`}
+      className={`inline-flex flex-wrap items-center gap-0.5 p-1 rounded-xl fx-neu-inset ${className}`}
     >
       {options.map((opt) => {
         const active = value === opt.id;

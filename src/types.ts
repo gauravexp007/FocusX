@@ -15,9 +15,10 @@ export type TaskStatus = 'todo' | 'in-progress' | 'done';
 export interface AcademicTask {
   id: string;
   title: string;
-  subject: string;
+  subject?: string;
   dueDate: string;
   dueLabel: string;
+  dueTime?: string;
   priority: Priority;
   status: TaskStatus;
   estimatedBlocks: number;

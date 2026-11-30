@@ -3,6 +3,7 @@
 
 @theme {
   --font-display: "Comfortaa", "Lexend", system-ui, sans-serif;
+  --font-luxury: "Cormorant Garamond", "Playfair Display", Georgia, serif;
   --font-sans: "Lexend", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-lemon: "LEMON MILK", "Lexend", system-ui, sans-serif;
   --font-mono: "LEMON MILK", "Lexend", ui-monospace, SFMono-Regular, monospace;
@@ -38,7 +39,7 @@
   }
 }
 
-/* Lexend for subheadings */
+/* Lexend for standard subheadings */
 h2,
 h3,
 h4 {
@@ -47,11 +48,32 @@ h4 {
   letter-spacing: -0.015em;
 }
 
+/* Luxury Editorial Serif Styling for Dashboard Headlines & Section Titles */
+.fx-luxury-heading {
+  font-family: var(--font-luxury) !important;
+  letter-spacing: -0.005em;
+  font-feature-settings: "liga" 1, "kern" 1;
+}
+
+.fx-luxury-kicker {
+  font-family: var(--font-sans);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.fx-luxury-subtitle {
+  font-family: var(--font-luxury);
+  font-style: italic;
+  letter-spacing: 0.01em;
+}
+
 /* LEMON MILK Bold for numbers, counters, and names */
 .tabular-nums,
 .font-mono,
 .fx-lemon {
-  font-family: var(--font-lemon);
+  font-family: var(--font-lemon) !important;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
@@ -72,56 +94,108 @@ h4 {
   font-variant-numeric: normal;
 }
 
-/* FocusX Luminous Gradient Backdrop Behind Blocks */
+/* FocusX Velvety Neumorphic Base Canvas */
 .focusx-canvas {
-  background-color: #f6eef9;
+  background-color: #ece9f0;
   background-image:
-    radial-gradient(ellipse 68% 52% at 8% 0%, rgba(255, 168, 238, 0.52), transparent 62%),
-    radial-gradient(ellipse 58% 48% at 92% 6%, rgba(110, 231, 183, 0.44), transparent 58%),
-    radial-gradient(ellipse 55% 48% at 82% 92%, rgba(125, 211, 252, 0.44), transparent 60%),
-    radial-gradient(ellipse 52% 45% at 18% 88%, rgba(196, 181, 253, 0.42), transparent 60%),
-    linear-gradient(135deg, #fdf2f8 0%, #f3e8ff 36%, #ecfdf5 72%, #eff6ff 100%);
+    radial-gradient(ellipse 65% 50% at 8% 0%, rgba(255, 214, 240, 0.34), transparent 62%),
+    radial-gradient(ellipse 55% 45% at 92% 8%, rgba(199, 242, 228, 0.28), transparent 58%),
+    radial-gradient(ellipse 52% 45% at 80% 94%, rgba(214, 232, 255, 0.28), transparent 60%),
+    linear-gradient(145deg, #f0edf4 0%, #eae6ef 50%, #e7e4ed 100%);
   background-attachment: fixed;
 }
 
 .dark .focusx-canvas {
-  background-color: #0e0b16;
+  background-color: #191622;
   background-image:
-    radial-gradient(ellipse 68% 52% at 10% 0%, rgba(245, 100, 152, 0.24), transparent 60%),
-    radial-gradient(ellipse 58% 48% at 92% 8%, rgba(52, 211, 153, 0.18), transparent 56%),
-    radial-gradient(ellipse 55% 48% at 80% 92%, rgba(56, 189, 248, 0.18), transparent 58%),
-    radial-gradient(ellipse 52% 45% at 18% 88%, rgba(139, 92, 246, 0.22), transparent 58%),
-    linear-gradient(135deg, #130d1d 0%, #171026 38%, #0d1a1c 74%, #101426 100%);
+    radial-gradient(ellipse 64% 48% at 10% 0%, rgba(245, 100, 152, 0.12), transparent 60%),
+    radial-gradient(ellipse 54% 44% at 92% 10%, rgba(88, 205, 155, 0.09), transparent 56%),
+    linear-gradient(145deg, #1b1824 0%, #17141f 55%, #15121d 100%);
   background-attachment: fixed;
 }
 
-/* Refined Single-Elevation Glass Surface System Over Gradient Backdrop */
+/* Sculpted Dual-Theme Neumorphic Surface System */
 .fx-card {
-  background-color: rgba(255, 255, 255, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow: 0 2px 6px rgba(31, 26, 30, 0.04), 0 12px 30px -16px rgba(120, 40, 110, 0.14);
-  backdrop-filter: blur(18px);
+  background: linear-gradient(145deg, #f4f1f7, #e5e1eb);
+  border: 1px solid rgba(255, 255, 255, 0.58);
+  box-shadow:
+    9px 9px 20px rgba(158, 147, 170, 0.42),
+    -9px -9px 20px rgba(255, 255, 255, 0.92),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.72);
 }
 
 .dark .fx-card {
-  background-color: rgba(24, 20, 34, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3), 0 16px 36px -18px rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(18px);
+  background: linear-gradient(145deg, #211d2b, #171420);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow:
+    10px 10px 22px rgba(7, 5, 12, 0.78),
+    -7px -7px 18px rgba(48, 41, 64, 0.44),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.05);
 }
 
 .fx-surface-tinted {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.9), rgba(252, 241, 248, 0.82));
-  border: 1px solid rgba(255, 255, 255, 0.78);
-  box-shadow: 0 2px 6px rgba(31, 26, 30, 0.04), 0 14px 34px -18px rgba(163, 38, 91, 0.18);
-  backdrop-filter: blur(18px);
+  background: linear-gradient(145deg, #f7f1f6, #e8e1ec);
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow:
+    11px 11px 24px rgba(154, 140, 166, 0.44),
+    -11px -11px 24px rgba(255, 255, 255, 0.94),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.8);
 }
 
 .dark .fx-surface-tinted {
-  background: linear-gradient(145deg, rgba(33, 25, 46, 0.88), rgba(22, 19, 32, 0.84));
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 16px 36px -18px rgba(0, 0, 0, 0.68);
-  backdrop-filter: blur(18px);
+  background: linear-gradient(145deg, #241e30, #181421);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  box-shadow:
+    12px 12px 26px rgba(6, 4, 10, 0.82),
+    -8px -8px 20px rgba(52, 43, 70, 0.48),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.06);
+}
+
+/* Recessed Neumorphic Wells (Timer Face, Goal Dial, Tracks, Inputs) */
+.fx-neu-inset {
+  background: #e6e2ec;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow:
+    inset 5px 5px 11px rgba(158, 147, 170, 0.46),
+    inset -5px -5px 11px rgba(255, 255, 255, 0.9);
+}
+
+.dark .fx-neu-inset {
+  background: #15121d;
+  border: 1px solid rgba(255, 255, 255, 0.03);
+  box-shadow:
+    inset 5px 5px 12px rgba(6, 4, 10, 0.82),
+    inset -4px -4px 10px rgba(48, 41, 64, 0.36);
+}
+
+/* Tactile Extruded Neumorphic Button / Pill Surface */
+.fx-neu-raised {
+  background: linear-gradient(145deg, #f3f0f7, #e4e0ea);
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  box-shadow:
+    5px 5px 12px rgba(158, 147, 170, 0.38),
+    -5px -5px 12px rgba(255, 255, 255, 0.88);
+  transition: box-shadow 0.18s ease, transform 0.18s ease, color 0.18s ease;
+}
+
+.fx-neu-raised:active {
+  box-shadow:
+    inset 4px 4px 8px rgba(158, 147, 170, 0.42),
+    inset -4px -4px 8px rgba(255, 255, 255, 0.88);
+}
+
+.dark .fx-neu-raised {
+  background: linear-gradient(145deg, #231f2e, #181521);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow:
+    5px 5px 13px rgba(6, 4, 10, 0.78),
+    -4px -4px 11px rgba(50, 43, 66, 0.42);
+}
+
+.dark .fx-neu-raised:active {
+  box-shadow:
+    inset 4px 4px 9px rgba(6, 4, 10, 0.82),
+    inset -3px -3px 8px rgba(50, 43, 66, 0.38);
 }
 
 /* Custom thin scrollbars */
@@ -352,6 +426,131 @@ h4 {
   animation: fx-ember-rise 1.9s ease-out infinite;
 }
 
+/* To-Do List Dust-Particle Disintegration & Unique Task-Added Materialize Animations */
+@keyframes fx-dust-scatter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.35) rotate(0deg);
+  }
+  16% {
+    opacity: 0.98;
+    transform: translate3d(calc(var(--dust-dx, 42px) * 0.14), calc(var(--dust-dy, -18px) * 0.12), 0)
+      scale(1.12) rotate(calc(var(--dust-rot, 90deg) * 0.2));
+  }
+  58% {
+    opacity: 0.72;
+    transform: translate3d(calc(var(--dust-dx, 42px) * 0.65), calc(var(--dust-dy, -18px) * 0.68), 0)
+      scale(0.85) rotate(calc(var(--dust-rot, 90deg) * 0.65));
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--dust-dx, 42px), var(--dust-dy, -18px), 0)
+      scale(0.12) rotate(var(--dust-rot, 90deg));
+  }
+}
+
+@keyframes fx-task-vaporize {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0px);
+  }
+  32% {
+    opacity: 0.72;
+    transform: translate3d(6px, -1px, 0) scale(0.994);
+    filter: blur(0.6px);
+  }
+  72% {
+    opacity: 0.22;
+    transform: translate3d(20px, -4px, 0) scale(0.978);
+    filter: blur(2.4px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(34px, -7px, 0) scale(0.96);
+    filter: blur(4px);
+  }
+}
+
+@keyframes fx-task-beam-sweep {
+  0% {
+    transform: translateX(-125%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  75% {
+    opacity: 0.6;
+  }
+  100% {
+    transform: translateX(260%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes fx-task-spark-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.2) rotate(0deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(calc(var(--spark-dx, 14px) * 0.45), calc(var(--spark-dy, -12px) * 0.45), 0)
+      scale(1.15) rotate(45deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--spark-dx, 14px), var(--spark-dy, -12px), 0)
+      scale(0.15) rotate(110deg);
+  }
+}
+
+@keyframes fx-task-edge-glow {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.15);
+  }
+  25% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  75% {
+    opacity: 0.75;
+    transform: scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(0.35);
+  }
+}
+
+.fx-dust-mote {
+  will-change: transform, opacity;
+  animation: fx-dust-scatter var(--dust-dur, 540ms) cubic-bezier(0.18, 0.74, 0.34, 1) var(--dust-delay, 0ms) forwards;
+}
+
+.fx-task-dissolve {
+  will-change: transform, opacity, filter;
+  animation: fx-task-vaporize 600ms cubic-bezier(0.32, 0, 0.68, 0.9) forwards;
+}
+
+.fx-task-beam {
+  will-change: transform, opacity;
+  animation: fx-task-beam-sweep 880ms cubic-bezier(0.22, 1, 0.36, 1) 40ms forwards;
+}
+
+.fx-task-spark {
+  will-change: transform, opacity;
+  animation: fx-task-spark-pop 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--spark-delay, 60ms) forwards;
+}
+
+.fx-task-edge-ribbon {
+  will-change: transform, opacity;
+  transform-origin: center;
+  animation: fx-task-edge-glow 960ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fx-card:hover,
   .fx-surface-tinted:hover,
@@ -359,7 +558,12 @@ h4 {
   .fx-logo-trigger:hover .fx-logo,
   .fx-flame-outer,
   .fx-flame-inner,
-  .fx-ember {
+  .fx-ember,
+  .fx-dust-mote,
+  .fx-task-dissolve,
+  .fx-task-beam,
+  .fx-task-spark,
+  .fx-task-edge-ribbon {
     animation: none !important;
   }
 }
