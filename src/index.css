@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "lenis/dist/lenis.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
@@ -19,8 +20,12 @@
 
 @layer base {
   html {
-    scroll-behavior: smooth;
     font-family: var(--font-sans);
+  }
+
+  html.lenis,
+  html.lenis body {
+    height: auto;
   }
 
   body {

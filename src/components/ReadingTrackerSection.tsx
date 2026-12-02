@@ -769,7 +769,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                   >
                     <FileUp className="w-6 h-6 text-[#006948] dark:text-[#58CD9B]" />
                     <span className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                      Drop or choose file
+                      Drop file
                     </span>
                     <span className="text-[10px] text-[#8A7177] dark:text-[#9D8F99]">
                       PDF · TXT · MD
@@ -850,7 +850,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
             <div className="fx-card rounded-2xl p-10 text-center flex flex-col items-center gap-3">
               <BookOpen className="w-8 h-8 text-[#8A7177]" />
               <p className="font-display text-base font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                No books on this shelf yet
+                Empty shelf
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -858,26 +858,25 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                   onClick={() => fileInputRef.current?.click()}
                   className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116] cursor-pointer"
                 >
-                  Upload PDF / TXT
+                  Upload
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowAddBookModal(true)}
                   className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#FFB9F9] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] cursor-pointer"
                 >
-                  Add a Volume
+                  Add
                 </button>
               </div>
             </div>
           ) : (
             filteredBooks.map((book) => {
               const stats = getAccurateReadingStats(book);
-              const bmCount = book.bookmarkedPages?.length || 0;
 
               return (
                 <article
                   key={book.id}
-                  className="gsap-book-card group fx-card rounded-2xl p-5 flex flex-col sm:flex-row gap-6 items-start sm:items-center hover:border-[#006948]/40 dark:hover:border-[#6EE7B7]/35 transition-colors"
+                  className="gsap-book-card group fx-card rounded-2xl p-5 flex flex-col sm:flex-row gap-5 items-start sm:items-center hover:border-[#006948]/40 dark:hover:border-[#6EE7B7]/35 transition-colors"
                 >
                   {/* Hardcover Preview with Hanging Pullable Silk Bookmark Ribbon */}
                   <InteractiveBookCover
@@ -893,52 +892,30 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                   />
 
                   <div className="flex-1 min-w-0 w-full flex flex-col gap-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] tabular-nums">
-                          {book.category}
-                          {book.sourceType && book.sourceType !== 'builtin' ? ` · ${book.sourceType.toUpperCase()}` : ''}
-                          {bmCount > 0 ? ` · ${bmCount} bookmark${bmCount > 1 ? 's' : ''}` : ''}
-                          {' · '}Last read {book.lastRead}
-                        </div>
-                        <h3 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5 truncate">
-                          {book.title}
-                        </h3>
-                        <p className="text-xs text-[#574146] dark:text-[#B5A8B2]">{book.author}</p>
-                      </div>
-                      <span className="text-xs font-mono font-semibold text-[#006948] dark:text-[#6EE7B7] tabular-nums shrink-0">
-                        {stats.readPctLabel} read
-                      </span>
+                    <div className="min-w-0">
+                      <h3 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                        {book.title}
+                      </h3>
+                      <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] truncate mt-0.5">
+                        {book.author}
+                        {book.category ? ` · ${book.category}` : ''}
+                        {book.sourceType && book.sourceType !== 'builtin' ? ` · ${book.sourceType.toUpperCase()}` : ''}
+                      </p>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 bg-[#FCF1F6] dark:bg-[#231E2B] rounded-xl p-3.5">
+                    <div className="flex items-center gap-4 fx-neu-inset rounded-xl p-3">
                       <BookDonut book={book} />
-                      <div className="flex flex-col gap-1.5 flex-1 text-xs tabular-nums">
+                      <div className="flex flex-col gap-1 flex-1 text-xs tabular-nums min-w-0">
                         <div className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] font-mono">
-                          {stats.pagesRead} / {stats.totalPages} pages read
+                          {stats.pagesRead} / {stats.totalPages} pgs
                         </div>
-                        <div className="flex items-center gap-2 text-[#574146] dark:text-[#B5A8B2]">
-                          <span className="w-2 h-2 rounded-full bg-[#065F46] dark:bg-[#34D399]" />
-                          <span>
-                            Read so far · {stats.pagesRead} pgs ({stats.readPctLabel})
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-[#574146] dark:text-[#B5A8B2]">
-                          <span className="w-2 h-2 rounded-full bg-[#E5D9E1] dark:bg-[#493E59]" />
-                          <span>
-                            Remaining · {stats.remaining} pgs left ({stats.remPctLabel})
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-[#8A7177] dark:text-[#9D8F99] text-[11px]">
-                          <span className="w-2 h-2 rounded-full bg-[#10B981]/60" />
-                          <span>
-                            Ch. {stats.currentChapter}/{stats.totalChapters} · {stats.chapterPagesRead}/{stats.chapterLen} pgs read
-                          </span>
+                        <div className="text-[#8A7177] dark:text-[#9D8F99] text-[11px]">
+                          {stats.remaining} left · Ch. {stats.currentChapter}/{stats.totalChapters}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <GsapMagneticButton
                           type="button"
@@ -960,7 +937,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#006948] hover:bg-[#05825A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116] transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <BookOpen className="w-3.5 h-3.5" />
-                          Open p.{Math.max(1, stats.pagesRead)}
+                          Read
                         </GsapMagneticButton>
 
                         {book.shelf !== 'finished' && (
@@ -969,17 +946,17 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                               type="button"
                               whileTap={{ scale: 0.94 }}
                               onClick={() => onLogPages(book.id, 10)}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#F3E7EE] hover:bg-[#EAE0E5] text-[#1F1A1E] dark:bg-[#2B2534] dark:hover:bg-[#362E42] dark:text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap"
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#F3E7EE] hover:bg-[#EAE0E5] text-[#1F1A1E] dark:bg-[#2B2534] dark:hover:bg-[#362E42] dark:text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              +10 Pages
+                              +10p
                             </motion.button>
                             <motion.button
                               type="button"
                               whileTap={{ scale: 0.94 }}
                               onClick={() => onLogPages(book.id, 25)}
-                              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] transition-colors cursor-pointer whitespace-nowrap"
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              +25 Pages
+                              +25p
                             </motion.button>
                           </>
                         )}
@@ -991,7 +968,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#006948] dark:text-[#6EE7B7] hover:bg-[#D1FAE5]/40 dark:hover:bg-[#133A2E] transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <Play className="w-3.5 h-3.5 fill-current" />
-                          Read Focus
+                          Focus
                         </motion.button>
                       </div>
 
@@ -999,10 +976,10 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                         value={book.shelf}
                         onChange={(e) => onChangeShelf(book.id, e.target.value as BookShelf)}
                         aria-label="Move book to shelf"
-                        className="bg-transparent border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2.5 py-1 text-xs text-[#574146] dark:text-[#C4B7C1] outline-none cursor-pointer"
+                        className="bg-transparent border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2 py-1 text-xs text-[#574146] dark:text-[#C4B7C1] outline-none cursor-pointer"
                       >
-                        <option value="reading" className="bg-white dark:bg-[#1B1722]">Currently Reading</option>
-                        <option value="want" className="bg-white dark:bg-[#1B1722]">Want to Read</option>
+                        <option value="reading" className="bg-white dark:bg-[#1B1722]">Reading</option>
+                        <option value="want" className="bg-white dark:bg-[#1B1722]">Want</option>
                         <option value="finished" className="bg-white dark:bg-[#1B1722]">Finished</option>
                         <option value="textbook" className="bg-white dark:bg-[#1B1722]">Textbook</option>
                       </select>
@@ -1020,13 +997,13 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
           <section className="fx-card rounded-2xl p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                Reading Streak
+                Streak
               </h2>
               <span className="text-xs font-semibold text-[#B45309] dark:text-[#FCD34D] tabular-nums">
-                {streakDays} days active
+                {streakDays}d
               </span>
             </div>
-            <div className="text-xs text-[#8A7177] dark:text-[#9D8F99]">November 2026</div>
+            <div className="text-xs text-[#8A7177] dark:text-[#9D8F99]">Nov 2026</div>
             <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-mono tabular-nums">
               {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
                 <span key={`${d}-${i}`} className="text-[#8A7177] font-semibold pb-1">
@@ -1054,19 +1031,19 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
             </div>
           </section>
 
-          {/* Recent Highlights */}
+          {/* Highlights */}
           <section className="fx-card rounded-2xl p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3] flex items-center gap-1.5">
                 <MessageSquareQuote className="w-4 h-4 text-[#A3265B] dark:text-[#FFB1C6]" />
-                Recent Highlights
+                Highlights
               </h2>
               <button
                 type="button"
                 onClick={() => setShowAddHighlight((s) => !s)}
                 className="text-xs font-semibold text-[#A3265B] dark:text-[#FFB1C6] hover:underline cursor-pointer"
               >
-                {showAddHighlight ? 'Cancel' : '+ Add'}
+                {showAddHighlight ? 'Close' : '+ Add'}
               </button>
             </div>
 
@@ -1106,14 +1083,14 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                     required
                     value={hlQuote}
                     onChange={(e) => setHlQuote(e.target.value)}
-                    placeholder="Paste a passage or key takeaway..."
+                    placeholder="Quote..."
                     className="bg-white dark:bg-[#1B1722] border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2.5 py-1.5 text-xs outline-none resize-none"
                   />
                   <button
                     type="submit"
                     className="self-end px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116] cursor-pointer"
                   >
-                    Save Highlight
+                    Save
                   </button>
                 </motion.form>
               )}
@@ -1125,15 +1102,12 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                   key={hl.id}
                   className="p-3 rounded-xl bg-[#FCF1F6] dark:bg-[#231E2B] flex flex-col gap-1"
                 >
-                  <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] font-medium">
-                    {hl.bookTitle} · p. {hl.page}
+                  <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] font-medium truncate">
+                    {hl.bookTitle} · p.{hl.page}
                   </div>
-                  <p className="text-xs text-[#1F1A1E] dark:text-[#F5EFF3] italic leading-relaxed">
+                  <p className="text-xs text-[#1F1A1E] dark:text-[#F5EFF3] italic leading-relaxed line-clamp-2">
                     “{hl.quote}”
                   </p>
-                  {hl.note && (
-                    <p className="text-[11px] text-[#006948] dark:text-[#6EE7B7] mt-0.5">{hl.note}</p>
-                  )}
                 </div>
               ))}
             </div>
@@ -1141,21 +1115,18 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
 
           {/* Evening Reading Launcher */}
           <section className="fx-surface-tinted rounded-2xl p-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between text-xs text-[#8A7177] dark:text-[#9D8F99]">
-              <span className="font-semibold">Scheduled Reading</span>
-              <span className="font-mono">20:00 – 21:00</span>
-            </div>
-            <div>
+            <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                Evening Deep Reading
+                Evening Read
               </h3>
-              <p className="text-xs text-[#574146] dark:text-[#B5A8B2] mt-0.5">
-                {books[1]?.title || 'Designing Data-Intensive Applications'} · Ch. 4
-              </p>
+              <span className="font-mono text-[11px] text-[#8A7177] dark:text-[#9D8F99]">20:00</span>
             </div>
-            <div className="flex items-center gap-2 bg-white dark:bg-[#241F2D] border border-[#EAE0E5] dark:border-[#342D3E] px-3 py-2 rounded-xl text-xs text-[#1F1A1E] dark:text-[#F5EFF3]">
+            <p className="text-xs text-[#574146] dark:text-[#B5A8B2] truncate">
+              {books[1]?.title || 'Designing Data-Intensive Applications'} · Ch. 4
+            </p>
+            <div className="flex items-center gap-2 fx-neu-inset px-3 py-2 rounded-xl text-xs text-[#1F1A1E] dark:text-[#F5EFF3]">
               <Headphones className="w-4 h-4 text-[#006948] dark:text-[#6EE7B7]" />
-              <span>40Hz Ambient Focus Ready</span>
+              <span>40Hz Focus</span>
             </div>
             <GsapMagneticButton
               type="button"
@@ -1163,7 +1134,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
               className="w-full py-2.5 rounded-xl bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Start Reading Focus Session
+              Start Session
             </GsapMagneticButton>
           </section>
         </aside>
@@ -1174,7 +1145,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
         <div className="p-6 flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-              Add Book to Bookshelf
+              Add Book
             </h2>
             <button
               type="button"
@@ -1189,21 +1160,21 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="w-full p-3.5 rounded-xl border border-dashed border-[#006948]/45 dark:border-[#6EE7B7]/40 bg-[#D1FAE5]/25 dark:bg-[#133A2E]/30 hover:bg-[#D1FAE5]/40 transition-colors flex items-center justify-center gap-2 text-xs font-semibold text-[#006948] dark:text-[#6EE7B7] cursor-pointer"
+            className="w-full p-3 rounded-xl border border-dashed border-[#006948]/45 dark:border-[#6EE7B7]/40 bg-[#D1FAE5]/25 dark:bg-[#133A2E]/30 hover:bg-[#D1FAE5]/40 transition-colors flex items-center justify-center gap-2 text-xs font-semibold text-[#006948] dark:text-[#6EE7B7] cursor-pointer"
           >
             <Upload className="w-4 h-4" />
-            Or Upload a PDF, TXT, or Markdown Book File
+            Upload PDF / TXT / MD
           </button>
 
           <form onSubmit={handleCreateBook} className="flex flex-col gap-3.5">
             <div className="flex flex-col gap-1">
-              <label className="text-xs font-semibold text-[#574146] dark:text-[#C4B7C1]">Book Title</label>
+              <label className="text-xs font-semibold text-[#574146] dark:text-[#C4B7C1]">Title</label>
               <input
                 type="text"
                 required
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="e.g., The Structure of Scientific Revolutions"
+                placeholder="Book title"
                 className="bg-[#FCF1F6] dark:bg-[#241F2D] border border-[#EAE0E5] dark:border-[#363041] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
               />
             </div>
@@ -1216,12 +1187,12 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                   required
                   value={newAuthor}
                   onChange={(e) => setNewAuthor(e.target.value)}
-                  placeholder="Thomas S. Kuhn"
+                  placeholder="Author name"
                   className="bg-[#FCF1F6] dark:bg-[#241F2D] border border-[#EAE0E5] dark:border-[#363041] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
                 />
               </div>
               <div className="flex flex-col gap-1">
-                <label className="text-xs font-semibold text-[#574146] dark:text-[#C4B7C1]">Total Pages</label>
+                <label className="text-xs font-semibold text-[#574146] dark:text-[#C4B7C1]">Pages</label>
                 <input
                   type="number"
                   min={20}
@@ -1250,9 +1221,9 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                   onChange={(e) => setNewShelf(e.target.value as BookShelf)}
                   className="bg-[#FCF1F6] dark:bg-[#241F2D] border border-[#EAE0E5] dark:border-[#363041] rounded-xl px-3 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none cursor-pointer"
                 >
-                  <option value="reading">Currently Reading</option>
-                  <option value="want">Want to Read</option>
-                  <option value="textbook">Academic Textbook</option>
+                  <option value="reading">Reading</option>
+                  <option value="want">Want</option>
+                  <option value="textbook">Textbook</option>
                   <option value="finished">Finished</option>
                 </select>
               </div>
@@ -1271,7 +1242,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                 whileTap={{ scale: 0.96 }}
                 className="px-4 py-2 rounded-xl text-xs font-semibold bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] cursor-pointer"
               >
-                Add Book
+                Add
               </motion.button>
             </div>
           </form>

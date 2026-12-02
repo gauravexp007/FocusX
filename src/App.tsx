@@ -37,6 +37,7 @@ import {
   UserPreferences,
 } from './types';
 import { ambientAudio } from './utils/ambientAudio';
+import { lenisScrollTo, useLenisSmoothScroll } from './utils/lenisScroll';
 import { clearSharedNoteQueryParam, parseSharedNoteFromUrl } from './utils/noteSharing';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -287,9 +288,12 @@ export default function App() {
     return 122 + mins / 60;
   }, [focusLogs]);
 
+  // Global Lenis silky inertial smooth-scroll (auto-resizes when active section changes)
+  useLenisSmoothScroll(activeSection);
+
   const handleNavigate = useCallback((sec: SectionId) => {
     setActiveSection(sec);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    lenisScrollTo(0, { duration: 0.72 });
   }, []);
 
   const handleToggleTimer = () => setTimerRunning((r) => !r);
