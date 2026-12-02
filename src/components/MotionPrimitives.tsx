@@ -201,6 +201,7 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={onClose}
+          data-lenis-prevent
           className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm overflow-y-auto flex items-center justify-center p-3 sm:p-5"
         >
           <motion.div

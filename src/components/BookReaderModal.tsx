@@ -1569,6 +1569,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
+      data-lenis-prevent
       className="fixed inset-0 z-50 flex flex-col text-[#F5EFF3] overflow-hidden"
     >
       {/* Complete Fade-In / Fade-Out Ambient Backdrop */}
