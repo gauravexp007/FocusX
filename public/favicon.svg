@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="fxBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#05825A" />
+      <stop offset="55%" stop-color="#006948" />
+      <stop offset="100%" stop-color="#004D34" />
+    </linearGradient>
+    <linearGradient id="fxX" x1="34" y1="32" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFD1FA" />
+      <stop offset="100%" stop-color="#FF85C8" />
+    </linearGradient>
+    <linearGradient id="fxSheen" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.28" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.04" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.18" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded squircle emblem -->
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#fxBg)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#fxSheen)" stroke-width="1.5" />
+
+  <!-- Crisp geometric F -->
+  <path
+    d="M17.5 18.5H41.5M17.5 31.5H33.5M17.5 18.5V45.5"
+    stroke="#FFFFFF"
+    stroke-width="6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Signature FocusX rose-pink X -->
+  <path
+    d="M35 33.5L47.5 46M47.5 33.5L35 46"
+    stroke="url(#fxX)"
+    stroke-width="6"
+    stroke-linecap="round"
+  />
+</svg>
