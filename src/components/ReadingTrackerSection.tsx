@@ -9,6 +9,7 @@ import {
   Play,
   Plus,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Upload,
   X,
@@ -51,10 +52,10 @@ interface ReadingTrackerSectionProps {
 }
 
 const SHELF_TABS: Array<{ id: BookShelf; label: string }> = [
-  { id: 'reading', label: 'Currently Reading' },
-  { id: 'want', label: 'Want to Read' },
+  { id: 'reading', label: 'Reading' },
+  { id: 'want', label: 'Want' },
   { id: 'finished', label: 'Finished' },
-  { id: 'textbook', label: 'Academic Textbooks' },
+  { id: 'textbook', label: 'Textbooks' },
 ];
 
 const RIBBON_CYCLE: RibbonColorId[] = ['crimson', 'emerald', 'gold', 'royal', 'plum'];
@@ -172,6 +173,12 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
 }) => {
   const [activeShelf, setActiveShelf] = useState<BookShelf>('reading');
   const [localSearch, setLocalSearch] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'uploaded' | 'bookmarked'>('all');
+  const [searchAllShelves, setSearchAllShelves] = useState(false);
   const [showAddBookModal, setShowAddBookModal] = useState(false);
   const [showAddHighlight, setShowAddHighlight] = useState(false);
 
@@ -182,9 +189,13 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
     originRect?: { left: number; top: number; width: number; height: number };
   } | null>(null);
 
-  // Upload book state
+  // Upload book state & toolbar refs
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const filterPopoverRef = useRef<HTMLDivElement | null>(null);
+  const uploadPopoverRef = useRef<HTMLDivElement | null>(null);
   const shelfListRef = useRef<HTMLDivElement | null>(null);
+  const dragCounterRef = useRef(0);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -201,11 +212,61 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
   const [hlPage, setHlPage] = useState(120);
   const [hlQuote, setHlQuote] = useState('');
 
+  // Close popovers on outside click / Escape
+  useEffect(() => {
+    if (!filterOpen && !uploadOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (filterOpen && filterPopoverRef.current && !filterPopoverRef.current.contains(target)) {
+        setFilterOpen(false);
+      }
+      if (uploadOpen && uploadPopoverRef.current && !uploadPopoverRef.current.contains(target)) {
+        setUploadOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setFilterOpen(false);
+        setUploadOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [filterOpen, uploadOpen]);
+
+  useEffect(() => {
+    if (searchOpen) {
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    }
+  }, [searchOpen]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    books.forEach((b) => {
+      if (b.category) set.add(b.category);
+    });
+    return Array.from(set);
+  }, [books]);
+
+  const activeFilterCount =
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (sourceFilter !== 'all' ? 1 : 0) +
+    (searchAllShelves ? 1 : 0);
+
   const effectiveSearch = (localSearch || globalSearch).trim().toLowerCase();
 
   const filteredBooks = useMemo(() => {
     return books.filter((b) => {
-      if (b.shelf !== activeShelf) return false;
+      if (!searchAllShelves && b.shelf !== activeShelf) return false;
+      if (categoryFilter !== 'all' && b.category !== categoryFilter) return false;
+      if (sourceFilter === 'uploaded' && (!b.sourceType || b.sourceType === 'builtin')) return false;
+      if (sourceFilter === 'bookmarked' && (!b.bookmarkedPages || b.bookmarkedPages.length === 0)) {
+        return false;
+      }
       if (
         effectiveSearch &&
         !b.title.toLowerCase().includes(effectiveSearch) &&
@@ -216,7 +277,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
       }
       return true;
     });
-  }, [books, activeShelf, effectiveSearch]);
+  }, [books, activeShelf, searchAllShelves, categoryFilter, sourceFilter, effectiveSearch]);
 
   const readingBook = useMemo(
     () => (readerSession ? books.find((b) => b.id === readerSession.bookId) || null : null),
@@ -247,10 +308,9 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
     }, shelfListRef);
 
     return () => ctx.revert();
-  }, [activeShelf, effectiveSearch, filteredBooks.length]);
+  }, [activeShelf, categoryFilter, sourceFilter, searchAllShelves, effectiveSearch, filteredBooks.length]);
 
   const finishedCount = books.filter((b) => b.shelf === 'finished').length + 16;
-  const goalPct = Math.min(100, Math.round((finishedCount / preferences.readingGoalBooks) * 100));
 
   const processBookFile = useCallback(
     async (file: File) => {
@@ -306,11 +366,12 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
 
         onAddBook(newBook);
         setActiveShelf('reading');
+        setUploadOpen(false);
         setShowAddBookModal(false);
-        onNotify(`Uploaded "${newBook.title}" (${parsed.totalPages} pages) — opening reader.`);
+        onNotify(`Uploaded "${newBook.title}" (${parsed.totalPages} pages).`);
         setReaderSession({ bookId, mode: 'cover' });
       } catch {
-        setUploadError('Could not read that file. Please try another PDF, TXT, or Markdown file.');
+        setUploadError('Could not read file. Try PDF, TXT, or MD.');
       } finally {
         setIsUploading(false);
       }
@@ -326,8 +387,25 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
     e.target.value = '';
   };
 
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDraggingFile(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDraggingFile(false);
+    }
+  };
+
   const handleDropFile = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+    dragCounterRef.current = 0;
     setIsDraggingFile(false);
     const file = e.dataTransfer.files?.[0];
     if (file) {
@@ -394,7 +472,13 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
       variants={staggerContainer}
       initial="hidden"
       animate="show"
-      className="flex flex-col gap-6"
+      onDragEnter={handleDragEnter}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDropFile}
+      className="relative flex flex-col gap-5"
     >
       {/* Hidden Global Book File Input */}
       <input
@@ -405,109 +489,357 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
         className="hidden"
       />
 
-      {/* GSAP Kinetic Header */}
-      <motion.div variants={flowItem} className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+      {/* Full-Section Drag & Drop Overlay (only appears while dragging a file over Reading Studio) */}
+      <AnimatePresence>
+        {isDraggingFile && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-4 z-50 rounded-3xl border-2 border-dashed border-[#006948] dark:border-[#58CD9B] bg-[#ece9f0]/90 dark:bg-[#191622]/90 backdrop-blur-md flex flex-col items-center justify-center gap-3 pointer-events-none"
+          >
+            <div className="w-14 h-14 rounded-2xl fx-neu-raised flex items-center justify-center text-[#006948] dark:text-[#58CD9B]">
+              <FileUp className="w-7 h-7" />
+            </div>
+            <p className="fx-luxury-heading text-2xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+              Drop book to upload
+            </p>
+            <p className="text-xs text-[#8A7177] dark:text-[#9D8F99]">PDF · TXT · MD</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Clean Minimal Header + Compact Action Icons (Search + Filter + Small Upload Symbol) */}
+      <motion.div variants={flowItem} className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-3">
           <GsapSplitHeading
             as="h1"
             text="Reading Studio"
             highlightLastWord
-            className="font-display text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]"
+            className="fx-luxury-heading text-3xl sm:text-4xl font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]"
           />
-          <p className="text-sm text-[#574146] dark:text-[#B5A8B2] mt-1 tabular-nums">
-            Personal digital bookshelf · {finishedCount} of {preferences.readingGoalBooks} annual reading goal ({goalPct}%)
-          </p>
+          <span className="fx-lemon text-xs text-[#8A7177] dark:text-[#9D8F99]">
+            {finishedCount}/{preferences.readingGoalBooks}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <GsapMagneticButton
-            type="button"
-            disabled={isUploading}
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 bg-[#006948] hover:bg-[#05825A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116] text-xs font-semibold px-4 py-2.5 rounded-xl transition-colors cursor-pointer whitespace-nowrap shadow-xs disabled:opacity-60"
-          >
-            {isUploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-            {isUploading ? 'Parsing Book…' : 'Upload Book (PDF / TXT)'}
-          </GsapMagneticButton>
+        <div className="flex items-center gap-2">
+          {/* Expandable Search Icon + Input */}
+          <div className="flex items-center">
+            <AnimatePresence initial={false}>
+              {(searchOpen || localSearch) && (
+                <motion.div
+                  key="reading-search-box"
+                  initial={{ width: 0, opacity: 0 }}
+                  animate={{ width: 200, opacity: 1 }}
+                  exit={{ width: 0, opacity: 0 }}
+                  transition={{ duration: 0.2, ease: FLOW_EASE }}
+                  className="overflow-hidden mr-1.5"
+                >
+                  <div className="fx-neu-inset flex items-center rounded-xl px-3 h-9">
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      value={localSearch}
+                      onChange={(e) => setLocalSearch(e.target.value)}
+                      placeholder="Search..."
+                      className="w-full bg-transparent text-xs text-[#1F1A1E] dark:text-[#F5EFF3] placeholder:text-[#8A7177] outline-none"
+                    />
+                    {localSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setLocalSearch('')}
+                        aria-label="Clear search"
+                        className="text-[#8A7177] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3] cursor-pointer ml-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-          <GsapMagneticButton
-            type="button"
-            onClick={() => setShowAddBookModal(true)}
-            className="inline-flex items-center gap-1.5 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] text-xs font-semibold px-4 py-2.5 rounded-xl transition-colors cursor-pointer whitespace-nowrap shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            Add Manually
-          </GsapMagneticButton>
+            <button
+              type="button"
+              onClick={() => {
+                if (searchOpen && !localSearch) {
+                  setSearchOpen(false);
+                } else {
+                  setSearchOpen(true);
+                }
+              }}
+              aria-label="Search books"
+              title="Search"
+              className={`fx-neu-raised w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                searchOpen || localSearch
+                  ? 'text-[#A3265B] dark:text-[#FFB1C6]'
+                  : 'text-[#574146] dark:text-[#C4B7C1] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Filter Icon + Dropdown Popover */}
+          <div ref={filterPopoverRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setFilterOpen((prev) => !prev);
+                setUploadOpen(false);
+              }}
+              aria-label="Filter books"
+              title="Filter"
+              className={`fx-neu-raised relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                filterOpen || activeFilterCount > 0
+                  ? 'text-[#A3265B] dark:text-[#FFB1C6]'
+                  : 'text-[#574146] dark:text-[#C4B7C1] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              {activeFilterCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#F56498] text-[#1A0814] text-[9px] fx-lemon flex items-center justify-center shadow-xs">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+
+            <AnimatePresence>
+              {filterOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                  transition={{ duration: 0.16, ease: FLOW_EASE }}
+                  data-no-wobble="true"
+                  className="fx-card absolute right-0 top-full mt-2 z-40 w-60 rounded-2xl p-3.5 flex flex-col gap-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8A7177] dark:text-[#9D8F99]">
+                      Filters
+                    </span>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCategoryFilter('all');
+                          setSourceFilter('all');
+                          setSearchAllShelves(false);
+                        }}
+                        className="text-[11px] font-semibold text-[#A3265B] dark:text-[#FFB1C6] hover:underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Scope */}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[10px] font-semibold text-[#8A7177] dark:text-[#9D8F99]">
+                      Scope
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSearchAllShelves(false)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                          !searchAllShelves
+                            ? 'bg-[#FFB9F9]/85 text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814]'
+                            : 'fx-neu-inset text-[#574146] dark:text-[#C4B7C1]'
+                        }`}
+                      >
+                        Current Shelf
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSearchAllShelves(true)}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                          searchAllShelves
+                            ? 'bg-[#FFB9F9]/85 text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814]'
+                            : 'fx-neu-inset text-[#574146] dark:text-[#C4B7C1]'
+                        }`}
+                      >
+                        All Shelves
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Type */}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[10px] font-semibold text-[#8A7177] dark:text-[#9D8F99]">
+                      Type
+                    </span>
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'uploaded', label: 'Uploaded' },
+                          { id: 'bookmarked', label: 'Saved' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSourceFilter(opt.id)}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                            sourceFilter === opt.id
+                              ? 'bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116]'
+                              : 'fx-neu-inset text-[#574146] dark:text-[#C4B7C1]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Category */}
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[10px] font-semibold text-[#8A7177] dark:text-[#9D8F99]">
+                      Field
+                    </span>
+                    <select
+                      value={categoryFilter}
+                      onChange={(e) => setCategoryFilter(e.target.value)}
+                      aria-label="Filter by field"
+                      className="fx-neu-inset rounded-xl px-2.5 py-1.5 text-xs text-[#1F1A1E] dark:text-[#F5EFF3] outline-none cursor-pointer"
+                    >
+                      <option value="all">All Fields</option>
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          {/* Small Upload Symbol Button (Click -> File Picker / Drag & Drop Popover; Drop directly supported too) */}
+          <div ref={uploadPopoverRef} className="relative">
+            <button
+              type="button"
+              disabled={isUploading}
+              onClick={() => {
+                setUploadOpen((prev) => !prev);
+                setFilterOpen(false);
+                setUploadError(null);
+              }}
+              aria-label="Upload book"
+              title="Upload book (PDF, TXT, MD)"
+              className="w-9 h-9 rounded-xl bg-[#006948] hover:bg-[#05825A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116] flex items-center justify-center shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+            >
+              {isUploading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Upload className="w-4 h-4" />
+              )}
+            </button>
+
+            <AnimatePresence>
+              {uploadOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 4, scale: 0.96 }}
+                  transition={{ duration: 0.16, ease: FLOW_EASE }}
+                  data-no-wobble="true"
+                  className="fx-card absolute right-0 top-full mt-2 z-40 w-64 rounded-2xl p-3.5 flex flex-col gap-3"
+                >
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => fileInputRef.current?.click()}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        fileInputRef.current?.click();
+                      }
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.stopPropagation();
+                      handleDropFile(e);
+                    }}
+                    className="rounded-xl border-2 border-dashed border-[#006948]/45 dark:border-[#58CD9B]/45 bg-[#D1FAE5]/20 dark:bg-[#133A2E]/25 hover:bg-[#D1FAE5]/35 dark:hover:bg-[#133A2E]/40 px-4 py-5 flex flex-col items-center justify-center gap-2 text-center transition-colors cursor-pointer"
+                  >
+                    <FileUp className="w-6 h-6 text-[#006948] dark:text-[#58CD9B]" />
+                    <span className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                      Drop or choose file
+                    </span>
+                    <span className="text-[10px] text-[#8A7177] dark:text-[#9D8F99]">
+                      PDF · TXT · MD
+                    </span>
+                  </div>
+
+                  {uploadError && (
+                    <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 text-center">
+                      {uploadError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#E3DCEB] dark:border-[#2C2638]">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex-1 py-1.5 rounded-lg text-[11px] font-semibold bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116] cursor-pointer"
+                    >
+                      Browse
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUploadOpen(false);
+                        setShowAddBookModal(true);
+                      }}
+                      className="fx-neu-raised px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#574146] dark:text-[#C4B7C1] inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Manual
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
       </motion.div>
 
-      {/* Drag & Drop Book Upload Strip + Ribbon Tip */}
-      <motion.div
-        variants={flowItem}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setIsDraggingFile(true);
-        }}
-        onDragLeave={() => setIsDraggingFile(false)}
-        onDrop={handleDropFile}
-        className={`rounded-2xl border-2 border-dashed px-5 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 transition-colors ${
-          isDraggingFile
-            ? 'border-[#006948] bg-[#D1FAE5]/35 dark:border-[#6EE7B7] dark:bg-[#133A2E]/45'
-            : 'border-[#E6D7DF] dark:border-[#342D3E] bg-white/70 dark:bg-[#1B1722]/70'
-        }`}
-      >
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#FCF1F6] dark:bg-[#262030] border border-[#EAE0E5] dark:border-[#362E42] flex items-center justify-center shrink-0 text-[#A3265B] dark:text-[#FFB1C6]">
-            {isUploading ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileUp className="w-5 h-5" />}
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
-              Drop a PDF, TXT, or Markdown book here to read with 3D page-turning & annotation tools
-            </p>
-            <p className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
-              Pull or click the silk bookmark hanging from any cover preview below to resume from your exact last page read.
-            </p>
-            {uploadError && (
-              <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 mt-1">{uploadError}</p>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          disabled={isUploading}
-          onClick={() => fileInputRef.current?.click()}
-          className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#F3E7EE] hover:bg-[#EAE0E5] text-[#1F1A1E] dark:bg-[#2B2534] dark:hover:bg-[#362E42] dark:text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          Browse Files
-        </button>
-      </motion.div>
-
-      {/* Shelf Filter + Search Card */}
-      <motion.div variants={flowItem} className="fx-card rounded-2xl p-4 flex flex-col gap-3">
-        <div className="flex items-center bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 focus-within:border-[#A3265B] transition-colors">
-          <Search className="w-4 h-4 text-[#8A7177] mr-2 shrink-0" />
-          <input
-            type="text"
-            value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
-            placeholder="Filter current shelf by title, author, or field..."
-            className="w-full bg-transparent text-xs text-[#1F1A1E] dark:text-[#F5EFF3] placeholder:text-[#8A7177] outline-none"
-          />
-        </div>
-
+      {/* Compact Shelf Tabs (minimal text) */}
+      <motion.div variants={flowItem} className="flex flex-wrap items-center justify-between gap-2">
         <SegmentedControl
           layoutId="reading-shelf-tabs"
           variant="rose"
           size="md"
           value={activeShelf}
-          onChange={setActiveShelf}
+          onChange={(next) => {
+            setActiveShelf(next);
+            if (searchAllShelves) setSearchAllShelves(false);
+          }}
           options={SHELF_TABS.map((t) => ({
             id: t.id,
             label: t.label,
             count: books.filter((b) => b.shelf === t.id).length,
           }))}
         />
+
+        {activeFilterCount > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setCategoryFilter('all');
+              setSourceFilter('all');
+              setSearchAllShelves(false);
+            }}
+            className="text-[11px] font-semibold text-[#A3265B] dark:text-[#FFB1C6] hover:underline cursor-pointer"
+          >
+            Clear filters ×
+          </button>
+        )}
       </motion.div>
 
       {/* Main Grid */}
