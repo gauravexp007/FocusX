@@ -53,6 +53,7 @@ import { NotesExplorerSection } from './components/NotesExplorerSection';
 import { HandwritingStudioSection } from './components/HandwritingStudioSection';
 import { BrainGamesSection } from './components/BrainGamesSection';
 import { ProfileSection } from './components/ProfileSection';
+import { LandingPage } from './components/LandingPage';
 
 function usePersistentState<T>(key: string, initialValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [state, setState] = useState<T>(() => {
@@ -82,6 +83,7 @@ function formatShortClock(sec: number): string {
 }
 
 export default function App() {
+  const [showLanding, setShowLanding] = useState<boolean>(true);
   const [activeSection, setActiveSection] = useState<SectionId>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -155,6 +157,7 @@ export default function App() {
         return exists ? prev : [incoming, ...prev];
       });
       setPendingSharedNote(incoming);
+      setShowLanding(false);
       setActiveSection('notes');
       showToast(`Opened shared study note: "${incoming.title}"`);
       clearSharedNoteQueryParam();
@@ -162,6 +165,7 @@ export default function App() {
       const found = notes.find((n) => n.id === parsed.noteId);
       if (found) {
         setPendingSharedNote(found);
+        setShowLanding(false);
         setActiveSection('notes');
         showToast(`Opened shared study note: "${found.title}"`);
       }
@@ -288,12 +292,23 @@ export default function App() {
     return 122 + mins / 60;
   }, [focusLogs]);
 
-  // Global Lenis silky inertial smooth-scroll (auto-resizes when active section changes)
-  useLenisSmoothScroll(activeSection);
+  // Global Lenis silky inertial smooth-scroll (auto-resizes when view or active section changes)
+  useLenisSmoothScroll(showLanding ? 'landing' : activeSection);
+
+  const handleEnterWorkspace = useCallback((targetSection: SectionId = 'overview') => {
+    setActiveSection(targetSection);
+    setShowLanding(false);
+    lenisScrollTo(0, { immediate: true });
+  }, []);
+
+  const handleOpenLanding = useCallback(() => {
+    setShowLanding(true);
+    lenisScrollTo(0, { immediate: true });
+  }, []);
 
   const handleNavigate = useCallback((sec: SectionId) => {
     setActiveSection(sec);
-    lenisScrollTo(0, { duration: 0.72 });
+    lenisScrollTo(0, { duration: 0.95 });
   }, []);
 
   const handleToggleTimer = () => setTimerRunning((r) => !r);
@@ -536,7 +551,26 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen focusx-canvas text-[#1F1A1E] dark:text-[#F5EFF3] transition-colors duration-200">
+      <AnimatePresence mode="wait" initial={false}>
+        {showLanding ? (
+          <motion.div
+            key="focusx-landing"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0, y: -18, scale: 0.99 }}
+            transition={{ duration: 0.45, ease: FLOW_EASE }}
+          >
+            <LandingPage onEnterWorkspace={handleEnterWorkspace} />
+          </motion.div>
+        ) : (
+          <motion.div
+            key="focusx-workspace"
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.42, ease: FLOW_EASE }}
+            className="min-h-screen focusx-canvas text-[#1F1A1E] dark:text-[#F5EFF3] transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          >
         <TopBar
           studentName={preferences.studentName}
           streakDays={14}
@@ -564,6 +598,7 @@ export default function App() {
         <Sidebar
           activeSection={activeSection}
           onSelectSection={handleNavigate}
+          onOpenLanding={handleOpenLanding}
           collapsed={sidebarCollapsed}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
@@ -574,7 +609,7 @@ export default function App() {
 
         {/* Main Content Canvas */}
         <div
-          className={`pt-16 transition-[padding] duration-200 ${
+          className={`pt-16 transition-[padding] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             sidebarCollapsed ? 'lg:pl-[72px]' : 'lg:pl-64'
           }`}
         >
@@ -582,10 +617,11 @@ export default function App() {
             <AnimatePresence mode="wait" initial={false}>
               <motion.div
                 key={activeSection}
-                initial={{ opacity: 0, y: 10, scale: 0.994 }}
+                initial={{ opacity: 0, y: 12, scale: 0.994 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.996 }}
-                transition={{ duration: 0.22, ease: FLOW_EASE }}
+                transition={{ duration: 0.32, ease: FLOW_EASE }}
+                style={{ willChange: 'transform, opacity' }}
               >
                 {activeSection === 'overview' && (
                   <OverviewSection
@@ -777,10 +813,10 @@ export default function App() {
         <AnimatePresence>
           {toastMessage && (
             <motion.div
-              initial={{ opacity: 0, y: 18, scale: 0.96 }}
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.96 }}
-              transition={{ duration: 0.2, ease: FLOW_EASE }}
+              exit={{ opacity: 0, y: 10, scale: 0.96 }}
+              transition={{ duration: 0.28, ease: FLOW_EASE }}
               className="fixed bottom-5 right-5 z-50 bg-[#1F1A1E] dark:bg-[#F5EFF3] text-[#FFF8FB] dark:text-[#1F1A1E] px-4 py-3 rounded-xl shadow-xl flex items-center gap-2.5 text-xs font-medium max-w-sm"
               role="status"
               aria-live="polite"
@@ -790,7 +826,9 @@ export default function App() {
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </MotionConfig>
   );
 }
