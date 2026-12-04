@@ -50,7 +50,7 @@ export const GsapSplitHeading: React.FC<GsapSplitHeadingProps> = ({
           yPercent: 0,
           rotateX: 0,
           opacity: 1,
-          duration: 0.78,
+          duration: 0.86,
           delay,
           stagger: 0.055,
           ease: 'power4.out',
@@ -116,8 +116,8 @@ export const GsapMagneticButton: React.FC<GsapMagneticButtonProps> = ({
   useEffect(() => {
     const el = btnRef.current;
     if (!el || prefersReducedMotion()) return;
-    xToRef.current = gsap.quickTo(el, 'x', { duration: 0.45, ease: 'elastic.out(1, 0.4)' });
-    yToRef.current = gsap.quickTo(el, 'y', { duration: 0.45, ease: 'elastic.out(1, 0.4)' });
+    xToRef.current = gsap.quickTo(el, 'x', { duration: 0.62, ease: 'power3.out' });
+    yToRef.current = gsap.quickTo(el, 'y', { duration: 0.62, ease: 'power3.out' });
     return () => {
       gsap.killTweensOf(el);
     };
@@ -181,8 +181,8 @@ export const GsapKineticCard: React.FC<{
   useEffect(() => {
     const el = cardRef.current;
     if (!el || prefersReducedMotion()) return;
-    rxTo.current = gsap.quickTo(el, 'rotateX', { duration: 0.35, ease: 'power3.out' });
-    ryTo.current = gsap.quickTo(el, 'rotateY', { duration: 0.35, ease: 'power3.out' });
+    rxTo.current = gsap.quickTo(el, 'rotateX', { duration: 0.52, ease: 'power3.out' });
+    ryTo.current = gsap.quickTo(el, 'rotateY', { duration: 0.52, ease: 'power3.out' });
     return () => {
       gsap.killTweensOf(el);
     };

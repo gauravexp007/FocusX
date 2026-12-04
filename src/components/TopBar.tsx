@@ -55,7 +55,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   timerFormatted,
 }) => {
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 h-16 bg-[#ece9f0]/90 dark:bg-[#191622]/90 backdrop-blur-xl border-b border-white/55 dark:border-white/[0.05] shadow-[0_6px_18px_-8px_rgba(140,128,155,0.35)] dark:shadow-[0_8px_22px_-8px_rgba(4,2,8,0.75)]">
+    <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu bg-[#ece9f0]/90 dark:bg-[#191622]/90 backdrop-blur-xl border-b border-white/55 dark:border-white/[0.05] shadow-[0_6px_18px_-8px_rgba(140,128,155,0.35)] dark:shadow-[0_8px_22px_-8px_rgba(4,2,8,0.75)] transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
       <div className="h-full w-full px-4 lg:px-6 flex items-center justify-between gap-4">
         {/* Zone 1: Menu + FocusX Emblem & Animated Breadcrumb */}
         <div className="flex items-center gap-3 shrink-0">
@@ -100,7 +100,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.16, ease: FLOW_EASE }}
+                transition={{ duration: 0.24, ease: FLOW_EASE }}
                 className="text-sm font-medium text-[#574146] dark:text-[#B5A8B2] whitespace-nowrap"
               >
                 {SECTION_TITLES[activeSection]}
@@ -179,7 +179,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 initial={{ rotate: -45, opacity: 0, scale: 0.7 }}
                 animate={{ rotate: 0, opacity: 1, scale: 1 }}
                 exit={{ rotate: 45, opacity: 0, scale: 0.7 }}
-                transition={{ duration: 0.16, ease: FLOW_EASE }}
+                transition={{ duration: 0.24, ease: FLOW_EASE }}
                 className="flex items-center justify-center"
               >
                 {isDark ? <Sun className="w-[18px] h-[18px] text-amber-300" /> : <Moon className="w-[18px] h-[18px]" />}

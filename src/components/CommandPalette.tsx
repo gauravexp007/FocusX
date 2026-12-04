@@ -243,9 +243,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          transition={{ duration: 0.22 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm overflow-y-auto flex items-start justify-center pt-[8vh] sm:pt-[12vh] pb-6 px-3 sm:px-4"
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm overflow-y-auto overscroll-contain flex items-start justify-center pt-[8vh] sm:pt-[12vh] pb-6 px-3 sm:px-4"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.96, y: -12 }}

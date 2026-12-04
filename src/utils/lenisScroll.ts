@@ -8,6 +8,14 @@ export function getLenis(): Lenis | null {
   return activeLenis;
 }
 
+export function pauseLenis() {
+  activeLenis?.stop();
+}
+
+export function resumeLenis() {
+  activeLenis?.start();
+}
+
 /**
  * Smoothly scrolls to top (or any Y coordinate / selector) using Lenis when active,
  * falling back cleanly to native scrollTo if reduced-motion is enabled.
@@ -19,9 +27,9 @@ export function lenisScrollTo(
   if (activeLenis) {
     activeLenis.scrollTo(target, {
       immediate: options?.immediate ?? false,
-      duration: options?.duration ?? 0.85,
+      duration: options?.duration ?? 1.05,
       offset: options?.offset ?? 0,
-      easing: (t: number) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      easing: (t: number) => 1 - Math.pow(1 - t, 4),
     });
   } else if (typeof target === 'number') {
     window.scrollTo({ top: target, behavior: options?.immediate ? 'auto' : 'smooth' });
@@ -29,9 +37,9 @@ export function lenisScrollTo(
 }
 
 /**
- * Mounts Darkroom Engineering's Lenis silky smooth-scroll engine globally,
- * synced frame-for-frame with GSAP's ticker & ScrollTrigger, while automatically
- * preserving native scrolling inside modals, drawers, and nested scroll areas.
+ * Mounts Darkroom Engineering's Lenis ultra-fluid inertial smooth-scroll engine globally,
+ * tuned with low-lerp continuous momentum, smooth nested scroller adoption,
+ * ResizeObserver height tracking, and frame-for-frame GSAP ScrollTrigger sync.
  */
 export function useLenisSmoothScroll(routeKey?: string) {
   useEffect(() => {
@@ -40,28 +48,29 @@ export function useLenisSmoothScroll(routeKey?: string) {
     }
 
     const lenis = new Lenis({
-      duration: 1.15,
-      easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+      lerp: 0.055,
       orientation: 'vertical',
       gestureOrientation: 'vertical',
       smoothWheel: true,
-      wheelMultiplier: 0.95,
-      touchMultiplier: 1.5,
+      wheelMultiplier: 0.88,
+      syncTouch: true,
+      syncTouchLerp: 0.06,
+      touchMultiplier: 1.35,
+      touchInertiaExponent: 1.85,
       infinite: false,
       anchors: true,
+      autoResize: true,
+      allowNestedScroll: 'smooth',
+      stopInertiaOnNavigate: true,
+      respectReducedMotion: true,
       autoRaf: false,
       prevent: (node) => {
         if (!node || !(node instanceof HTMLElement)) return false;
         if (node.hasAttribute('data-lenis-prevent')) return true;
-        if (node.getAttribute('aria-modal') === 'true' || node.getAttribute('role') === 'dialog') {
-          return true;
-        }
-        const style = window.getComputedStyle(node);
-        const overflowY = style.overflowY;
-        const canScrollY =
-          (overflowY === 'auto' || overflowY === 'scroll') &&
-          node.scrollHeight > node.clientHeight + 2;
-        return canScrollY;
+        const tag = node.tagName;
+        if (tag === 'CANVAS' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+        if (tag === 'INPUT' && (node as HTMLInputElement).type === 'range') return true;
+        return false;
       },
     });
 
@@ -77,7 +86,27 @@ export function useLenisSmoothScroll(routeKey?: string) {
     gsap.ticker.add(onGsapTick);
     gsap.ticker.lagSmoothing(0);
 
+    // Keep Lenis & ScrollTrigger seamlessly synced when dynamic sections expand or collapse
+    let resizeRaf = 0;
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+            resizeRaf = window.requestAnimationFrame(() => {
+              lenis.resize();
+              ScrollTrigger.refresh();
+              resizeRaf = 0;
+            });
+          })
+        : null;
+
+    if (resizeObserver && document.body) {
+      resizeObserver.observe(document.body);
+    }
+
     return () => {
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      resizeObserver?.disconnect();
       gsap.ticker.remove(onGsapTick);
       lenis.destroy();
       if (activeLenis === lenis) {

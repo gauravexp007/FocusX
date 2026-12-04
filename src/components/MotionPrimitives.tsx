@@ -1,20 +1,20 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion, Variants } from 'motion/react';
 
-export const FLOW_EASE: [number, number, number, number] = [0.16, 1, 0.3, 1];
+export const FLOW_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 export const FLOW_SPRING = {
   type: 'spring' as const,
-  stiffness: 420,
-  damping: 32,
-  mass: 0.72,
+  stiffness: 300,
+  damping: 30,
+  mass: 0.85,
 };
 
 export const SOFT_SPRING = {
   type: 'spring' as const,
-  stiffness: 300,
+  stiffness: 220,
   damping: 28,
-  mass: 0.85,
+  mass: 0.92,
 };
 
 export const staggerContainer: Variants = {
@@ -22,8 +22,8 @@ export const staggerContainer: Variants = {
   show: {
     opacity: 1,
     transition: {
-      staggerChildren: 0.045,
-      delayChildren: 0.02,
+      staggerChildren: 0.05,
+      delayChildren: 0.025,
     },
   },
 };
@@ -34,7 +34,7 @@ export const flowItem: Variants = {
     opacity: 1,
     y: 0,
     transition: {
-      duration: 0.32,
+      duration: 0.44,
       ease: FLOW_EASE,
     },
   },
@@ -199,16 +199,15 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
+          transition={{ duration: 0.24, ease: FLOW_EASE }}
           onClick={onClose}
-          data-lenis-prevent
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm overflow-y-auto flex items-center justify-center p-3 sm:p-5"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm overflow-y-auto overscroll-contain flex items-center justify-center p-3 sm:p-5"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 14 }}
+            initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
-            transition={FLOW_SPRING}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
+            transition={SOFT_SPRING}
             onClick={(e) => e.stopPropagation()}
             className={`my-auto bg-white dark:bg-[#1C1823] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl ${maxWidthClass} w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden`}
           >
