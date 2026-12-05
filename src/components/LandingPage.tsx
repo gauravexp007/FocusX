@@ -631,6 +631,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
 
   // Gentle scroll fade only after scrolling well past the hero (never shifts FocusX up behind navbar)
   const heroScrollOpacity = useTransform(smoothPageProgress, [0, 0.16], [1, 0.45]);
+  // Keep bottom scroll-progress line hidden at top of page so no sliver peeks at the rounded corner
+  const progressBarOpacity = useTransform(smoothPageProgress, [0, 0.012, 0.03], [0, 0, 1]);
 
   // Dynamic scroll-driven trajectories for the colorful background gradient spots on white
   const spotAX = useTransform(smoothPageProgress, [0, 0.35, 0.7, 1], ['0vw', '34vw', '14vw', '46vw']);
@@ -840,16 +842,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
         disintegratePulse={disintegratePulse}
       />
 
-      {/* Floating Ultra-Liquid Glass Capsule Navbar + Live Scroll Progress Hairline */}
-      <motion.header
-        initial={{ opacity: 0, y: -18 }}
-        animate={{ opacity: introSettled ? 1 : 0, y: introSettled ? 0 : -18 }}
-        transition={{ duration: 0.65, ease: FLOW_EASE }}
-        className={`fixed top-3 left-3 right-3 sm:left-6 sm:right-6 z-40 h-[62px] max-w-[1160px] mx-auto rounded-full fx-liquid-glass overflow-hidden transform-gpu ${
+      {/* Floating Layered Frosted + Lower-Edge Optical Liquid Glass Capsule Navbar */}
+      <header
+        className={`fixed top-3 left-3 right-3 sm:left-6 sm:right-6 z-40 h-[62px] max-w-[1160px] mx-auto rounded-full fx-liquid-glass-frame ${
           introSettled ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        <div className="relative z-10 h-full px-4 sm:px-7 flex items-center justify-between gap-8">
+        {/* Backdrop Layer 1: Universal cross-browser light frosted glass */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full fx-liquid-frost pointer-events-none"
+        />
+
+        {/* Backdrop Layer 2: Inline SVG optical lower-edge liquid refraction (resolves #id reliably in production builds) */}
+        <div
+          aria-hidden="true"
+          style={{
+            WebkitBackdropFilter: 'url(#fx-liquid-refraction)',
+            backdropFilter: 'url(#fx-liquid-refraction)',
+          }}
+          className="absolute inset-0 rounded-full pointer-events-none"
+        />
+
+        {/* Layer 3: Clipped specular glass rim & subtle sheen sweep */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 rounded-full overflow-hidden fx-liquid-sheen-layer pointer-events-none"
+        />
+
+        <div className="fx-liquid-nav-content relative z-10 h-full px-4 sm:px-7 flex items-center justify-between gap-8">
           {/* Zone 1: Interactive hover-wave wordmark */}
           <button
             type="button"
@@ -868,10 +889,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
             ))}
           </button>
 
-          {/* Zone 2: 4 clean single-line text links with kinetic hover roll */}
+          {/* Zone 2: Clean single-line text links with kinetic hover roll */}
           <nav
             aria-label="Landing sections"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#463F4D]"
+            className="hidden md:flex items-center gap-7 text-sm font-semibold text-[#1E1A24]"
           >
             <button
               type="button"
@@ -921,13 +942,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
           </button>
         </div>
 
-        {/* Continuous Scroll-Linked Progress Loader Bar */}
+        {/* Continuous Scroll-Linked Progress Loader Bar (inset inside rounded pill & hidden at scroll top) */}
         <motion.div
           aria-hidden="true"
-          style={{ scaleX: smoothPageProgress, transformOrigin: 'left' }}
-          className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#006948] via-[#14B8A6] to-[#EC4899] will-change-transform"
+          style={{
+            scaleX: smoothPageProgress,
+            opacity: progressBarOpacity,
+            transformOrigin: 'left',
+          }}
+          className="absolute bottom-[1px] left-8 right-8 z-20 h-[2px] rounded-full bg-gradient-to-r from-[#006948] via-[#14B8A6] to-[#EC4899] will-change-transform pointer-events-none"
         />
-      </motion.header>
+      </header>
 
       {/* Interactive Right-Edge Chapter Scroll Rail (Desktop, after intro settles) */}
       {introSettled && (

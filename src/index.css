@@ -791,34 +791,35 @@ h4 {
   }
 }
 
-.fx-liquid-glass {
+/* Landing Navbar: Layered Frosted Glass + Optical Lower-Edge Liquid Refraction Shell */
+.fx-liquid-glass-frame {
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.72),
+    0 14px 36px -14px rgba(15, 23, 42, 0.16),
+    0 4px 12px -4px rgba(0, 105, 72, 0.08);
+}
+
+.fx-liquid-glass-frame > .fx-liquid-nav-content {
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.88);
+}
+
+/* Layer 1: Cross-browser frosted glass tint (higher readability over dark text, clearer lower edge for optical bend) */
+.fx-liquid-frost {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.28) 0%,
-    rgba(255, 255, 255, 0.14) 48%,
-    rgba(255, 255, 255, 0.18) 78%,
-    rgba(255, 255, 255, 0.36) 100%
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(255, 255, 255, 0.42) 56%,
+    rgba(255, 255, 255, 0.24) 84%,
+    rgba(255, 255, 255, 0.3) 100%
   );
-  backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.04) contrast(1.03);
-  -webkit-backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.04) contrast(1.03);
-  border: 1px solid rgba(255, 255, 255, 0.84);
-  box-shadow:
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.86),
-    inset 0 -3px 4px rgba(255, 255, 255, 0.88),
-    inset 0 -12px 18px -10px rgba(255, 255, 255, 0.72),
-    inset 0 -18px 22px -16px rgba(0, 105, 72, 0.18),
-    inset 2px 0 4px rgba(255, 255, 255, 0.65),
-    inset -2px 0 4px rgba(110, 231, 183, 0.26),
-    0 18px 40px -16px rgba(15, 23, 42, 0.18),
-    0 4px 12px -4px rgba(0, 105, 72, 0.1);
+  -webkit-backdrop-filter: blur(7px) saturate(175%) brightness(1.04);
+  backdrop-filter: blur(7px) saturate(175%) brightness(1.04);
 }
 
-.fx-liquid-glass > * {
-  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.82);
-}
-
-/* Curved liquid lower-edge meniscus gleam & subtle frosted glass sheen */
-.fx-liquid-glass::before {
+/* Layer 3: Razor-thin prismatic meniscus rim & gliding specular glass highlight */
+.fx-liquid-sheen-layer::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -827,65 +828,60 @@ h4 {
   background:
     linear-gradient(
       180deg,
-      rgba(255, 255, 255, 0.34) 0%,
-      rgba(255, 255, 255, 0.04) 24%,
-      rgba(255, 255, 255, 0.02) 64%,
-      rgba(255, 255, 255, 0.36) 84%,
-      rgba(167, 243, 208, 0.18) 93%,
-      rgba(255, 255, 255, 0.66) 100%
-    ),
-    radial-gradient(ellipse 72% 40% at 50% 100%, rgba(255, 255, 255, 0.52), transparent 72%),
-    radial-gradient(ellipse 46% 32% at 84% 96%, rgba(196, 181, 253, 0.22), transparent 65%);
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.04) 22%,
+      rgba(255, 255, 255, 0) 86%,
+      rgba(167, 243, 208, 0.16) 95%,
+      rgba(255, 255, 255, 0.48) 100%
+    );
 }
 
-/* Gentle gliding specular glass reflection */
-.fx-liquid-glass::after {
+.fx-liquid-sheen-layer::after {
   content: "";
   position: absolute;
   top: -20%;
   bottom: -20%;
   left: 0;
-  width: 28%;
+  width: 26%;
   pointer-events: none;
   background: linear-gradient(
     90deg,
     rgba(255, 255, 255, 0) 0%,
-    rgba(255, 255, 255, 0.46) 50%,
+    rgba(255, 255, 255, 0.36) 50%,
     rgba(255, 255, 255, 0) 100%
   );
   animation: fx-liquid-sheen 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
-.dark .fx-liquid-glass-adaptive {
+/* Main Workspace Navbar: Clean Frosted Glassmorphic Bar */
+.fx-workspace-glass {
   background: linear-gradient(
     180deg,
-    rgba(36, 30, 52, 0.44) 0%,
-    rgba(20, 16, 30, 0.24) 44%,
-    rgba(26, 21, 38, 0.38) 100%
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(247, 243, 252, 0.56) 100%
   );
-  backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.06) contrast(1.04);
-  -webkit-backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.06) contrast(1.04);
-  border-color: rgba(255, 255, 255, 0.24);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  backdrop-filter: blur(22px) saturate(185%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.8);
   box-shadow:
-    inset 0 2px 1.5px rgba(255, 255, 255, 0.3),
-    inset 0 -2px 4px rgba(0, 0, 0, 0.42),
-    inset 0 10px 16px -10px rgba(255, 255, 255, 0.16),
-    0 18px 42px -14px rgba(4, 2, 10, 0.72);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(158, 147, 170, 0.14),
+    0 10px 30px -14px rgba(87, 65, 70, 0.16);
 }
 
-.dark .fx-liquid-glass-adaptive > * {
-  text-shadow: 0 1px 10px rgba(10, 8, 18, 0.78);
-}
-
-.dark .fx-liquid-glass-adaptive::before {
-  background:
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.18) 0%,
-      rgba(255, 255, 255, 0.04) 22%,
-      rgba(255, 255, 255, 0) 48%,
-      rgba(88, 205, 155, 0.1) 100%
-    );
+.dark .fx-workspace-glass {
+  background: linear-gradient(
+    180deg,
+    rgba(34, 28, 46, 0.72) 0%,
+    rgba(21, 17, 31, 0.6) 100%
+  );
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  backdrop-filter: blur(22px) saturate(175%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45),
+    0 12px 32px -12px rgba(4, 2, 10, 0.72);
 }
 
 /* Silk Horizontal Glide & Kinetic Skew Reveal on Button Hover */
@@ -928,7 +924,7 @@ h4 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fx-liquid-glass::after {
+  .fx-liquid-sheen-layer::after {
     animation: none !important;
   }
   .fx-glide-primary,

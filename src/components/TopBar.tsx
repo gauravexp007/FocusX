@@ -57,7 +57,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   timerFormatted,
 }) => {
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu fx-liquid-glass fx-liquid-glass-adaptive rounded-none border-x-0 border-t-0 transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
+    <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu fx-workspace-glass transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
       <div className="h-full w-full px-4 lg:px-6 flex items-center justify-between gap-4">
         {/* Zone 1: Menu + FocusX Emblem & Animated Breadcrumb */}
         <div className="flex items-center gap-3 shrink-0">
