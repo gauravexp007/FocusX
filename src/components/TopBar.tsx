@@ -1,9 +1,9 @@
 import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Command, Flame, Menu, Moon, Search, Sun, Timer } from 'lucide-react';
+import { Command, Flame, Home, Menu, Moon, Search, Sun, Timer } from 'lucide-react';
 import { SectionId } from '../types';
 import { ScholarAvatar } from './BookCoverArt';
-import { FLOW_EASE, FocusXMark } from './MotionPrimitives';
+import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
 
 interface TopBarProps {
   studentName: string;
@@ -17,6 +17,7 @@ interface TopBarProps {
   onOpenStreak: () => void;
   onOpenCommandPalette: () => void;
   onGoHome: () => void;
+  onOpenLanding?: () => void;
   globalSearch: string;
   onGlobalSearchChange: (q: string) => void;
   activeSection: SectionId;
@@ -48,6 +49,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenStreak,
   onOpenCommandPalette,
   onGoHome,
+  onOpenLanding,
   globalSearch,
   onGlobalSearchChange,
   activeSection,
@@ -55,7 +57,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   timerFormatted,
 }) => {
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu bg-[#ece9f0]/90 dark:bg-[#191622]/90 backdrop-blur-xl border-b border-white/55 dark:border-white/[0.05] shadow-[0_6px_18px_-8px_rgba(140,128,155,0.35)] dark:shadow-[0_8px_22px_-8px_rgba(4,2,8,0.75)] transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
+    <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu fx-liquid-glass fx-liquid-glass-adaptive rounded-none border-x-0 border-t-0 transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
       <div className="h-full w-full px-4 lg:px-6 flex items-center justify-between gap-4">
         {/* Zone 1: Menu + FocusX Emblem & Animated Breadcrumb */}
         <div className="flex items-center gap-3 shrink-0">
@@ -143,8 +145,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         </div>
 
-        {/* Zone 3: Streak Icon Only + Animated Theme Switch + Focus CTA + Profile */}
+        {/* Zone 3: Landing Shortcut + Streak + Theme Switch + Focus CTA + Profile */}
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {onOpenLanding && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.92 }}
+              onClick={onOpenLanding}
+              aria-label="Back to landing page"
+              title="Back to Landing Page"
+              className="group inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl text-xs font-medium text-[#574146] hover:text-[#1F1A1E] hover:bg-white/60 dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Home className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">
+                <HoverRollText text="Landing" />
+              </span>
+            </motion.button>
+          )}
+
           <motion.button
             type="button"
             whileTap={{ scale: 0.9 }}
@@ -192,11 +210,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.96 }}
             onClick={onQuickFocus}
-            className="flex items-center gap-1.5 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] text-xs font-semibold px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+            className="group flex items-center gap-1.5 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] text-xs font-semibold px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
           >
             <Timer className="w-4 h-4 shrink-0" />
             <span className="tabular-nums">
-              {timerRunning ? `Focus · ${timerFormatted}` : 'Start Focus'}
+              {timerRunning ? `Focus · ${timerFormatted}` : <HoverRollText text="Start Focus" />}
             </span>
           </motion.button>
 

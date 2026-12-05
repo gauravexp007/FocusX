@@ -184,13 +184,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onCloseMobile();
                 onOpenLanding();
               }}
-              title={isCompact ? 'Welcome Page' : undefined}
+              title={isCompact ? 'Back to Landing Page' : undefined}
               className={`flex items-center ${
                 isCompact ? 'justify-center px-2' : 'gap-2.5 px-3.5'
               } py-2 rounded-xl text-xs font-medium text-[#8A7177] hover:bg-[#F3E7EE] hover:text-[#1F1A1E] dark:text-[#9D8F99] dark:hover:bg-[#26212C] dark:hover:text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap`}
             >
               <Home className="w-3.5 h-3.5 shrink-0" />
-              {!isCompact && <span>Welcome Showcase</span>}
+              {!isCompact && <span>Landing Page</span>}
             </motion.button>
           )}
         </div>

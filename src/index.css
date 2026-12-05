@@ -773,4 +773,179 @@ h4 {
   }
 }
 
+/* Ultra-Refractive Liquid Glass Navbar Surface (Crystal Translucency + Curved Meniscus + Specular Sweep) */
+@keyframes fx-liquid-sheen {
+  0% {
+    transform: translate3d(-120%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.55;
+  }
+  55% {
+    opacity: 0.35;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.fx-liquid-glass {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.14) 48%,
+    rgba(255, 255, 255, 0.18) 78%,
+    rgba(255, 255, 255, 0.36) 100%
+  );
+  backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.04) contrast(1.03);
+  -webkit-backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.04) contrast(1.03);
+  border: 1px solid rgba(255, 255, 255, 0.84);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.86),
+    inset 0 -3px 4px rgba(255, 255, 255, 0.88),
+    inset 0 -12px 18px -10px rgba(255, 255, 255, 0.72),
+    inset 0 -18px 22px -16px rgba(0, 105, 72, 0.18),
+    inset 2px 0 4px rgba(255, 255, 255, 0.65),
+    inset -2px 0 4px rgba(110, 231, 183, 0.26),
+    0 18px 40px -16px rgba(15, 23, 42, 0.18),
+    0 4px 12px -4px rgba(0, 105, 72, 0.1);
+}
+
+.fx-liquid-glass > * {
+  text-shadow: 0 1px 10px rgba(255, 255, 255, 0.82);
+}
+
+/* Curved liquid lower-edge meniscus gleam & subtle frosted glass sheen */
+.fx-liquid-glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.34) 0%,
+      rgba(255, 255, 255, 0.04) 24%,
+      rgba(255, 255, 255, 0.02) 64%,
+      rgba(255, 255, 255, 0.36) 84%,
+      rgba(167, 243, 208, 0.18) 93%,
+      rgba(255, 255, 255, 0.66) 100%
+    ),
+    radial-gradient(ellipse 72% 40% at 50% 100%, rgba(255, 255, 255, 0.52), transparent 72%),
+    radial-gradient(ellipse 46% 32% at 84% 96%, rgba(196, 181, 253, 0.22), transparent 65%);
+}
+
+/* Gentle gliding specular glass reflection */
+.fx-liquid-glass::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 28%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.46) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: fx-liquid-sheen 7.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.dark .fx-liquid-glass-adaptive {
+  background: linear-gradient(
+    180deg,
+    rgba(36, 30, 52, 0.44) 0%,
+    rgba(20, 16, 30, 0.24) 44%,
+    rgba(26, 21, 38, 0.38) 100%
+  );
+  backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.06) contrast(1.04);
+  -webkit-backdrop-filter: url(#fx-liquid-refraction) blur(6px) saturate(165%) brightness(1.06) contrast(1.04);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 2px 1.5px rgba(255, 255, 255, 0.3),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.42),
+    inset 0 10px 16px -10px rgba(255, 255, 255, 0.16),
+    0 18px 42px -14px rgba(4, 2, 10, 0.72);
+}
+
+.dark .fx-liquid-glass-adaptive > * {
+  text-shadow: 0 1px 10px rgba(10, 8, 18, 0.78);
+}
+
+.dark .fx-liquid-glass-adaptive::before {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.18) 0%,
+      rgba(255, 255, 255, 0.04) 22%,
+      rgba(255, 255, 255, 0) 48%,
+      rgba(88, 205, 155, 0.1) 100%
+    );
+}
+
+/* Silk Horizontal Glide & Kinetic Skew Reveal on Button Hover */
+.fx-glide-wrap {
+  position: relative;
+  display: inline-flex;
+  overflow: hidden;
+  padding-inline: 1px;
+}
+
+.fx-glide-primary,
+.fx-glide-incoming {
+  display: inline-block;
+  transition:
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.34s ease;
+  will-change: transform, opacity;
+}
+
+.group:hover .fx-glide-primary {
+  transform: translate3d(18px, 0, 0) skewX(-12deg);
+  opacity: 0;
+  filter: blur(2px);
+}
+
+.fx-glide-incoming {
+  position: absolute;
+  inset: 0;
+  padding-inline: 1px;
+  transform: translate3d(-18px, 0, 0) skewX(12deg);
+  opacity: 0;
+  filter: blur(2px);
+}
+
+.group:hover .fx-glide-incoming {
+  transform: translate3d(0, 0, 0) skewX(0deg);
+  opacity: 1;
+  filter: blur(0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-liquid-glass::after {
+    animation: none !important;
+  }
+  .fx-glide-primary,
+  .fx-glide-incoming {
+    transition: none !important;
+  }
+  .group:hover .fx-glide-primary {
+    transform: none !important;
+    opacity: 1 !important;
+    filter: none !important;
+  }
+  .fx-glide-incoming {
+    display: none !important;
+  }
+}
+
+
+
+
 

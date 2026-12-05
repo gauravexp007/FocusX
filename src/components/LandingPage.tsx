@@ -1,19 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { motion, MotionValue, useScroll, useSpring, useTransform } from 'motion/react';
 import { ArrowDown, ArrowRight, RotateCcw } from 'lucide-react';
 import { SectionId } from '../types';
-import { FLOW_EASE, SOFT_SPRING } from './MotionPrimitives';
+import { FLOW_EASE, HoverRollText, SOFT_SPRING } from './MotionPrimitives';
 import { prefersReducedMotion } from '../utils/gsapMotion';
-import { lenisScrollTo } from '../utils/lenisScroll';
+import { lenisScrollTo, refreshLenis } from '../utils/lenisScroll';
 import { LandingParticleCanvas, ParticleShapeId } from './LandingParticleCanvas';
 import { CuteFeatureLogo } from './LandingFeatureLogos';
+import {
+  LandingFeatureId,
+  ScrollTypewriterText,
+  SectionBackgroundLayer,
+  SectionForegroundAccents,
+} from './LandingSectionLayers';
 
 interface LandingPageProps {
   onEnterWorkspace: (targetSection?: SectionId) => void;
 }
 
 interface LandingFeatureItem {
-  id: Exclude<SectionId, 'overview' | 'profile'>;
+  id: LandingFeatureId;
   number: string;
   name: string;
   meta: string[];
@@ -22,6 +28,7 @@ interface LandingFeatureItem {
   ctaLabel: string;
   accentHex: string;
   softTint: string;
+  cardBorder: string;
 }
 
 const TYPED_DESCRIPTION =
@@ -40,7 +47,8 @@ const LANDING_FEATURES: LandingFeatureItem[] = [
       'Run crisp Pomodoro or custom intervals paired with built-in rain, brown noise, and 40Hz focus hum so distractions stay out of sight while every completed block logs itself automatically.',
     ctaLabel: 'Open Focus Mode',
     accentHex: '#E11D6C',
-    softTint: 'from-[#FFF1F7]/85 via-white/90 to-[#FDF2F8]/85',
+    softTint: 'from-[#FFD6EA]/90 via-[#FFF0F7]/92 to-[#FFE3CC]/90',
+    cardBorder: 'border-[#F472B6]/32',
   },
   {
     id: 'tasks',
@@ -52,7 +60,8 @@ const LANDING_FEATURES: LandingFeatureItem[] = [
       'Pick exact study times on an interactive analog clock, separate remaining assignments from finished wins, and enjoy a fine-grain dust disintegration animation every time you check a task off.',
     ctaLabel: 'Open Task Manager',
     accentHex: '#006948',
-    softTint: 'from-[#ECFDF5]/85 via-white/90 to-[#F0FDF9]/85',
+    softTint: 'from-[#C8F7E2]/90 via-[#ECFDF5]/92 to-[#CFF4FC]/90',
+    cardBorder: 'border-[#10B981]/32',
   },
   {
     id: 'reading',
@@ -64,7 +73,8 @@ const LANDING_FEATURES: LandingFeatureItem[] = [
       'Drop in PDF, TXT, or Markdown books to read inside a serene 3D spread complete with silk ribbon bookmarks, drag-and-resize study stickers, and clean reading streak tracking.',
     ctaLabel: 'Open Reading Studio',
     accentHex: '#B45309',
-    softTint: 'from-[#FFFBEB]/85 via-white/90 to-[#FEF3C7]/70',
+    softTint: 'from-[#FDE68A]/85 via-[#FFF7ED]/92 to-[#FED7AA]/88',
+    cardBorder: 'border-[#F59E0B]/34',
   },
   {
     id: 'analytics',
@@ -76,7 +86,8 @@ const LANDING_FEATURES: LandingFeatureItem[] = [
       'Review clean weekly bar rhythms, subject time distribution, and your monthly study streak calendar so you can spot your sharpest study hours and stay consistent through exams.',
     ctaLabel: 'Open Study Analytics',
     accentHex: '#4F46E5',
-    softTint: 'from-[#EEF2FF]/85 via-white/90 to-[#F0F9FF]/85',
+    softTint: 'from-[#D7DFFF]/90 via-[#EEF2FF]/92 to-[#CCE8FF]/90',
+    cardBorder: 'border-[#6366F1]/32',
   },
   {
     id: 'notes',
@@ -88,7 +99,8 @@ const LANDING_FEATURES: LandingFeatureItem[] = [
       'Browse, filter, upvote, and bookmark clean lecture summaries across subjects, then send any note directly into the Handwriting Studio or copy a shareable link for classmates.',
     ctaLabel: 'Open Notes Explorer',
     accentHex: '#7C3AED',
-    softTint: 'from-[#F5F3FF]/85 via-white/90 to-[#FAF5FF]/85',
+    softTint: 'from-[#E5DBFF]/90 via-[#F5F3FF]/92 to-[#FFDDF4]/88',
+    cardBorder: 'border-[#8B5CF6]/32',
   },
   {
     id: 'handwriting',
@@ -100,26 +112,50 @@ const LANDING_FEATURES: LandingFeatureItem[] = [
       'Choose from eight expressive pen scripts, ink tones, and ruled, grid, Cornell, or parchment paper backgrounds—add freestyle sketches and print or export crisp sheets in seconds.',
     ctaLabel: 'Open Handwriting Studio',
     accentHex: '#DB2777',
-    softTint: 'from-[#FDF2F8]/85 via-white/90 to-[#EEF2FF]/80',
+    softTint: 'from-[#FFD9EE]/90 via-[#FDF2F8]/92 to-[#DCE4FF]/90',
+    cardBorder: 'border-[#EC4899]/32',
   },
   {
     id: 'games',
     number: '07',
     name: 'Mind & Logic Games',
-    meta: ['Memory Matrix', 'Pattern Drills', 'Quick Mental Reset'],
+    meta: ['Math Sprint', 'Memory Matrix', 'Quick Mental Reset'],
     headline: 'Short cognitive warm-ups designed for study breaks.',
     description:
-      'Refresh your attention between heavy study blocks with quick memory, sequence, and spatial reasoning challenges that track your personal high scores without pulling you down a rabbit hole.',
+      'Refresh your attention between heavy study blocks with quick mental math sprints, memory sequences, and spatial challenges that track your high scores without pulling you down a rabbit hole.',
     ctaLabel: 'Open Mind Games',
     accentHex: '#0F766E',
-    softTint: 'from-[#F0FDFA]/85 via-white/90 to-[#FDF2F8]/80',
+    softTint: 'from-[#B8F6EC]/90 via-[#E0F7FA]/92 to-[#E9DDFF]/90',
+    cardBorder: 'border-[#14B8A6]/34',
   },
 ];
 
 /**
- * Distinct animated mini-preview card for each feature chapter
+ * Scroll-reactive interactive preview card per feature (responds continuously as user scrolls)
  */
-const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = ({ featureId }) => {
+const FeatureMotionPreview: React.FC<{
+  featureId: LandingFeatureId;
+  scrollProgress: MotionValue<number>;
+}> = ({ featureId, scrollProgress }) => {
+  const ringOffset = useTransform(scrollProgress, [0.12, 0.72], [220, 52]);
+  const bookRotate = useTransform(scrollProgress, [0.1, 0.85], [-10, 8]);
+  const readBarScale = useTransform(scrollProgress, [0.15, 0.75], [0.18, 0.78]);
+  // One-by-one 3D note card flips driven continuously by scrolling
+  const noteCard1FlipX = useTransform(scrollProgress, [0.22, 0.44], [0, -118]);
+  const noteCard1Y = useTransform(scrollProgress, [0.22, 0.44], [0, -28]);
+  const noteCard1Opacity = useTransform(scrollProgress, [0.36, 0.46], [1, 0]);
+
+  const noteCard2FlipX = useTransform(scrollProgress, [0.46, 0.68], [0, -118]);
+  const noteCard2Y = useTransform(scrollProgress, [0.22, 0.44, 0.68], [10, 0, -28]);
+  const noteCard2Scale = useTransform(scrollProgress, [0.22, 0.44], [0.95, 1]);
+  const noteCard2Opacity = useTransform(scrollProgress, [0.6, 0.7], [1, 0]);
+
+  const noteCard3Y = useTransform(scrollProgress, [0.46, 0.68], [16, 0]);
+  const noteCard3Scale = useTransform(scrollProgress, [0.46, 0.68], [0.91, 1]);
+
+  const inkPath = useTransform(scrollProgress, [0.16, 0.72], [0.05, 1]);
+  const barWave = useTransform(scrollProgress, [0.12, 0.7], [0.22, 1]);
+
   switch (featureId) {
     case 'focus':
       return (
@@ -136,10 +172,7 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
                 strokeLinecap="round"
                 fill="none"
                 strokeDasharray={264}
-                initial={{ strokeDashoffset: 210 }}
-                whileInView={{ strokeDashoffset: 68 }}
-                viewport={{ once: false, amount: 0.4 }}
-                transition={{ duration: 1.5, ease: FLOW_EASE }}
+                style={{ strokeDashoffset: ringOffset }}
               />
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -177,11 +210,11 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
           ].map((row, idx) => (
             <motion.div
               key={row.title}
-              initial={{ opacity: 0, x: -12 }}
-              whileInView={{ opacity: row.done ? 0.52 : 1, x: 0 }}
-              viewport={{ once: false, amount: 0.3 }}
-              transition={{ duration: 0.55, delay: idx * 0.12, ease: FLOW_EASE }}
-              className="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-white/90 border border-black/[0.06]"
+              initial={{ opacity: 0, x: -16 }}
+              whileInView={{ opacity: row.done ? 0.55 : 1, x: 0 }}
+              viewport={{ once: true, amount: 0.35 }}
+              transition={{ duration: 0.6, delay: idx * 0.1, ease: FLOW_EASE }}
+              className="flex items-center justify-between gap-3 py-2 px-3 rounded-xl bg-white/95 border border-black/[0.06]"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
@@ -223,9 +256,10 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
       return (
         <div className="flex items-center gap-5">
           <motion.div
-            whileHover={{ rotateY: -12, scale: 1.03 }}
-            transition={{ duration: 0.45, ease: FLOW_EASE }}
-            className="relative w-24 h-32 rounded-r-xl rounded-l-sm bg-gradient-to-br from-[#FEF3C7] via-[#FDE68A] to-[#F59E0B]/35 border border-[#D97706]/25 shadow-sm shrink-0 p-3 flex flex-col justify-between"
+            style={{ rotateY: bookRotate }}
+            whileHover={{ scale: 1.04 }}
+            transition={{ duration: 0.4, ease: FLOW_EASE }}
+            className="relative w-24 h-32 rounded-r-xl rounded-l-sm bg-gradient-to-br from-[#FEF3C7] via-[#FDE68A] to-[#F59E0B]/35 border border-[#D97706]/25 shadow-sm shrink-0 p-3 flex flex-col justify-between will-change-transform"
           >
             <div className="absolute top-0 right-3 w-3 h-10 bg-[#E11D6C] ribbon-swallowtail shadow-xs" />
             <div className="w-6 h-1 rounded-full bg-[#92400E]/35" />
@@ -243,11 +277,7 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
             </div>
             <div className="h-2 rounded-full bg-[#FEF3C7] overflow-hidden">
               <motion.div
-                initial={{ scaleX: 0 }}
-                whileInView={{ scaleX: 0.74 }}
-                viewport={{ once: false, amount: 0.4 }}
-                transition={{ duration: 1.1, ease: FLOW_EASE }}
-                style={{ transformOrigin: 'left' }}
+                style={{ scaleX: readBarScale, transformOrigin: 'left' }}
                 className="h-full w-full rounded-full bg-gradient-to-r from-[#F59E0B] to-[#006948]"
               />
             </div>
@@ -260,13 +290,13 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
 
     case 'analytics': {
       const bars = [
-        { day: 'M', pct: 46 },
-        { day: 'T', pct: 68 },
-        { day: 'W', pct: 54 },
-        { day: 'T', pct: 92, today: true },
-        { day: 'F', pct: 76 },
-        { day: 'S', pct: 62 },
-        { day: 'S', pct: 80 },
+        { day: 'M', pct: 0.46 },
+        { day: 'T', pct: 0.68 },
+        { day: 'W', pct: 0.54 },
+        { day: 'T', pct: 0.94, today: true },
+        { day: 'F', pct: 0.76 },
+        { day: 'S', pct: 0.62 },
+        { day: 'S', pct: 0.82 },
       ];
       return (
         <div className="space-y-3">
@@ -274,17 +304,16 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
             <span className="text-xs font-medium text-[#6B7280]">Weekly Focus Cadence</span>
             <span className="fx-lemon text-sm text-[#4F46E5] tabular-nums">24.6 hrs</span>
           </div>
-          <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2">
+          <motion.div
+            style={{ scaleY: barWave, transformOrigin: 'bottom' }}
+            className="grid grid-cols-7 gap-2 items-end h-24 pt-2 will-change-transform"
+          >
             {bars.map((b, i) => (
               <div key={i} className="flex flex-col items-center gap-1.5 h-full justify-end">
                 <div className="w-full h-full flex items-end">
-                  <motion.div
-                    initial={{ scaleY: 0 }}
-                    whileInView={{ scaleY: b.pct / 100 }}
-                    viewport={{ once: false, amount: 0.3 }}
-                    transition={{ duration: 0.75, delay: i * 0.06, ease: FLOW_EASE }}
-                    style={{ transformOrigin: 'bottom' }}
-                    className={`w-full h-full rounded-lg ${
+                  <div
+                    style={{ height: `${Math.round(b.pct * 100)}%` }}
+                    className={`w-full rounded-lg ${
                       b.today
                         ? 'bg-gradient-to-t from-[#006948] to-[#34D399]'
                         : 'bg-gradient-to-t from-[#818CF8]/75 to-[#C7D2FE]'
@@ -294,32 +323,65 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
                 <span className="text-[10px] fx-lemon text-[#6B7280]">{b.day}</span>
               </div>
             ))}
-          </div>
+          </motion.div>
         </div>
       );
     }
 
     case 'notes':
       return (
-        <div className="relative h-32 flex items-center justify-center">
-          {[
-            { title: 'Organic Mechanisms', sub: 'Chemistry · 6 min read', rot: -4, y: 6, z: 1 },
-            { title: 'Graph Algorithms', sub: 'Computer Science · Shared', rot: 2.5, y: -2, z: 2 },
-            { title: 'Memory Consolidation', sub: 'Psychology · Saved', rot: -0.5, y: -10, z: 3 },
-          ].map((card, i) => (
-            <motion.div
-              key={card.title}
-              initial={{ opacity: 0, y: 18, rotate: 0 }}
-              whileInView={{ opacity: 1, y: card.y, rotate: card.rot }}
-              viewport={{ once: false, amount: 0.35 }}
-              transition={{ duration: 0.65, delay: i * 0.12, ease: FLOW_EASE }}
-              style={{ zIndex: card.z }}
-              className="absolute w-[84%] px-4 py-3 rounded-xl bg-white border border-[#7C3AED]/15 shadow-sm"
-            >
-              <div className="text-xs font-semibold text-[#141218]">{card.title}</div>
-              <div className="text-[11px] text-[#6B7280] mt-0.5">{card.sub}</div>
-            </motion.div>
-          ))}
+        <div
+          className="relative h-36 flex items-center justify-center"
+          style={{ perspective: 1100 }}
+        >
+          {/* Card 3 (Bottom — rises smoothly into focus after Card 2 flips) */}
+          <motion.div
+            style={{ y: noteCard3Y, scale: noteCard3Scale }}
+            className="absolute w-[90%] px-4 py-3.5 rounded-2xl bg-gradient-to-r from-white via-[#FAF5FF] to-[#ECFDF5] border border-[#006948]/20 shadow-sm z-[1] will-change-transform"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[#141218]">Organic Mechanisms</div>
+              <span className="text-[10px] font-semibold text-[#006948]">03 / 03</span>
+            </div>
+            <div className="text-[11px] text-[#6B7280] mt-1">Chemistry · 6 min read</div>
+          </motion.div>
+
+          {/* Card 2 (Middle — rises after Card 1 flips, then flips in 3D to reveal Card 3) */}
+          <motion.div
+            style={{
+              rotateX: noteCard2FlipX,
+              y: noteCard2Y,
+              scale: noteCard2Scale,
+              opacity: noteCard2Opacity,
+              transformOrigin: 'top center',
+              backfaceVisibility: 'hidden',
+            }}
+            className="absolute w-[90%] px-4 py-3.5 rounded-2xl bg-gradient-to-r from-white via-[#EEF2FF] to-[#F5F3FF] border border-[#6366F1]/22 shadow-md z-[2] will-change-transform"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[#141218]">Graph Algorithms</div>
+              <span className="text-[10px] font-semibold text-[#4F46E5]">02 / 03</span>
+            </div>
+            <div className="text-[11px] text-[#6B7280] mt-1">Computer Science · Shared</div>
+          </motion.div>
+
+          {/* Card 1 (Top — flips upward first in 3D as user scrolls) */}
+          <motion.div
+            style={{
+              rotateX: noteCard1FlipX,
+              y: noteCard1Y,
+              opacity: noteCard1Opacity,
+              transformOrigin: 'top center',
+              backfaceVisibility: 'hidden',
+            }}
+            className="absolute w-[90%] px-4 py-3.5 rounded-2xl bg-gradient-to-r from-white via-[#FDF4FF] to-[#F5F3FF] border border-[#7C3AED]/26 shadow-md z-[3] will-change-transform"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[#141218]">Memory Consolidation</div>
+              <span className="text-[10px] font-semibold text-[#7C3AED]">01 / 03</span>
+            </div>
+            <div className="text-[11px] text-[#6B7280] mt-1">Psychology · Saved</div>
+          </motion.div>
         </div>
       );
 
@@ -336,10 +398,7 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
               stroke="#4338CA"
               strokeWidth="2.8"
               strokeLinecap="round"
-              initial={{ pathLength: 0, opacity: 0.3 }}
-              whileInView={{ pathLength: 1, opacity: 1 }}
-              viewport={{ once: false, amount: 0.4 }}
-              transition={{ duration: 1.65, ease: FLOW_EASE }}
+              style={{ pathLength: inkPath }}
             />
           </svg>
           <div
@@ -352,40 +411,64 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
       );
 
     case 'games': {
-      const litIndices = [0, 4, 2, 7, 5];
+      const options = [
+        { val: '95', correct: false },
+        { val: '99', correct: true },
+        { val: '103', correct: false },
+      ];
       return (
-        <div className="flex items-center justify-between gap-6">
-          <div className="grid grid-cols-3 gap-2 w-28 shrink-0">
-            {Array.from({ length: 9 }).map((_, idx) => {
-              const order = litIndices.indexOf(idx);
-              const isLit = order !== -1;
-              return (
-                <motion.div
-                  key={idx}
-                  initial={{ scale: 0.88, opacity: 0.45 }}
-                  whileInView={{
-                    scale: isLit ? [0.95, 1.06, 0.98] : 1,
-                    opacity: isLit ? 1 : 0.45,
-                  }}
-                  viewport={{ once: false, amount: 0.4 }}
-                  transition={{
-                    duration: 0.85,
-                    delay: isLit ? order * 0.14 : 0,
-                    ease: FLOW_EASE,
-                  }}
-                  className={`aspect-square rounded-lg border ${
-                    isLit
-                      ? 'bg-gradient-to-br from-[#14B8A6] to-[#006948] border-[#006948]/40 shadow-xs'
-                      : 'bg-white/90 border-black/[0.08]'
-                  }`}
-                />
-              );
-            })}
+        <div className="space-y-3.5 pt-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#0F766E]">Mental Math Sprint · Q08</span>
+            <span className="fx-lemon text-[#006948] tabular-nums">Streak · 12 Solved</span>
           </div>
-          <div className="flex-1 space-y-1.5 min-w-0">
-            <div className="text-xs font-medium text-[#6B7280]">Memory Matrix</div>
-            <div className="text-sm font-semibold text-[#141218]">5-tile sequence active</div>
-            <div className="text-xs text-[#0F766E] fx-lemon tabular-nums">Best Score · 1,420 pts</div>
+
+          <div className="rounded-2xl bg-white/92 border border-[#0F766E]/18 px-4 py-3.5 flex items-center justify-between gap-4 shadow-xs">
+            <div>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-[#6B7280]">
+                Quick Equation
+              </div>
+              <div className="fx-lemon text-xl sm:text-2xl text-[#141218] tabular-nums mt-0.5">
+                (18 × 4) + 27 = ?
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="text-[10px] text-[#6B7280]">Best Score</div>
+              <div className="fx-lemon text-xs text-[#0F766E] tabular-nums">1,420 pts</div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5">
+            {options.map((opt, idx) => (
+              <motion.div
+                key={opt.val}
+                initial={{ scale: 0.92, opacity: 0.7 }}
+                whileInView={{
+                  scale: opt.correct ? [0.96, 1.05, 1] : 1,
+                  opacity: 1,
+                }}
+                viewport={{ once: true, amount: 0.4 }}
+                transition={{ duration: 0.65, delay: idx * 0.08, ease: FLOW_EASE }}
+                className={`py-2 px-3 rounded-xl border text-center fx-lemon text-sm tabular-nums flex items-center justify-center gap-1.5 ${
+                  opt.correct
+                    ? 'bg-gradient-to-r from-[#006948] to-[#14B8A6] text-white border-[#006948]/40 shadow-sm'
+                    : 'bg-white/90 text-[#475569] border-black/[0.07]'
+                }`}
+              >
+                <span>{opt.val}</span>
+                {opt.correct && (
+                  <svg viewBox="0 0 12 12" className="w-3.5 h-3.5 text-white shrink-0" fill="none" aria-hidden="true">
+                    <path
+                      d="M2.5 6.2L5 8.6L9.5 3.6"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+              </motion.div>
+            ))}
           </div>
         </div>
       );
@@ -393,35 +476,201 @@ const FeatureMotionPreview: React.FC<{ featureId: LandingFeatureItem['id'] }> = 
   }
 };
 
+/**
+ * Multi-layered Parallax Feature Chapter with:
+ *  - Background topic layer (slow scroll drift)
+ *  - Midground copy with ONE-TIME scroll typing description + cute logo
+ *  - Scroll-reactive preview panel with gentle horizontal & scale movement
+ *  - Foreground topic accents (fast parallax floating layer)
+ */
+const LayeredFeatureSection: React.FC<{
+  feature: LandingFeatureItem;
+  index: number;
+  registerRef: (id: string, el: HTMLElement | null) => void;
+  onEnterFeature: (id: SectionId) => void;
+}> = ({ feature, index, registerRef, onEnterFeature }) => {
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const isReversed = index % 2 === 1;
+
+  const { scrollYProgress } = useScroll({
+    target: sectionRef,
+    offset: ['start end', 'end start'],
+  });
+
+  const smoothProgress = useSpring(scrollYProgress, {
+    stiffness: 92,
+    damping: 26,
+    mass: 0.52,
+  });
+
+  // Smooth opposing lateral & vertical section flow while scrolling
+  const copyX = useTransform(smoothProgress, [0, 0.5, 1], isReversed ? [24, 0, -14] : [-24, 0, 14]);
+  const cardX = useTransform(smoothProgress, [0, 0.5, 1], isReversed ? [-26, 0, 16] : [26, 0, -16]);
+  const cardY = useTransform(smoothProgress, [0, 0.5, 1], [34, 0, -28]);
+  const cardScale = useTransform(smoothProgress, [0, 0.48, 1], [0.95, 1, 0.98]);
+
+  return (
+    <article
+      id={`landing-${feature.id}`}
+      ref={(el) => {
+        sectionRef.current = el;
+        registerRef(feature.id, el);
+      }}
+      data-particle-shape={feature.id}
+      className="relative py-24 sm:py-32 scroll-mt-20 overflow-visible"
+    >
+      {/* Layer A: Topic-specific Background Depth Layer */}
+      <SectionBackgroundLayer featureId={feature.id} progress={smoothProgress} />
+
+      {/* Layer B: Midground Content & Interactive Preview */}
+      <div
+        className={`relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-center ${
+          isReversed ? 'lg:[&>*:first-child]:order-2' : ''
+        }`}
+      >
+        {/* Copy + Cute Character Logo + One-Time Scroll Typewriter */}
+        <motion.div
+          style={{ x: copyX }}
+          className="lg:col-span-6 space-y-5 will-change-transform"
+        >
+          <div className="flex items-center gap-4">
+            <motion.div
+              initial={{ scale: 0.82, opacity: 0, rotate: -6 }}
+              whileInView={{ scale: 1, opacity: 1, rotate: 0 }}
+              viewport={{ once: true, amount: 0.4 }}
+              transition={{ duration: 0.68, delay: 0.06, ease: FLOW_EASE }}
+              className="shrink-0"
+            >
+              <CuteFeatureLogo
+                featureId={feature.id}
+                className="w-16 h-16 sm:w-[72px] sm:h-[72px]"
+              />
+            </motion.div>
+            <div>
+              <div className="flex items-baseline gap-2.5">
+                <span
+                  className="fx-lemon text-lg sm:text-xl font-bold tabular-nums"
+                  style={{ color: feature.accentHex }}
+                >
+                  {feature.number}.
+                </span>
+                <span className="font-bold text-[#141218] text-xl sm:text-2xl tracking-[-0.02em]">
+                  {feature.name}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#6B6373] mt-1">
+                {feature.meta.map((m, i) => (
+                  <React.Fragment key={m}>
+                    {i > 0 && <span aria-hidden="true">·</span>}
+                    <span>{m}</span>
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <h3 className="fx-luxury-heading text-[40px] sm:text-[52px] lg:text-[62px] font-semibold text-[#141218] leading-[1.03] tracking-[-0.022em]">
+            {feature.headline}
+          </h3>
+
+          {/* One-Time Scroll Typing Description */}
+          <ScrollTypewriterText
+            text={feature.description}
+            className="text-[15px] sm:text-base text-[#4D4555] leading-[1.7] max-w-xl"
+          />
+
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => onEnterFeature(feature.id)}
+              className="group inline-flex items-center gap-2 text-sm font-semibold text-[#141218] hover:text-[#006948] transition-colors cursor-pointer"
+            >
+              <HoverRollText text={feature.ctaLabel} />
+              <ArrowRight className="w-4 h-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-1" />
+            </button>
+          </div>
+        </motion.div>
+
+        {/* Scroll-Reactive Preview Card + Layer C: Foreground Floating Accents (offset cleanly to outer corners) */}
+        <motion.div
+          style={{ x: cardX, y: cardY, scale: cardScale }}
+          className="lg:col-span-6 relative pt-10 pb-10 sm:px-2 will-change-transform"
+        >
+          <SectionForegroundAccents featureId={feature.id} progress={smoothProgress} />
+          <div
+            className={`relative z-10 rounded-3xl bg-gradient-to-br ${feature.softTint} backdrop-blur-md border ${feature.cardBorder} p-6 sm:p-8 shadow-[0_24px_56px_-26px_rgba(20,18,24,0.18)]`}
+          >
+            <FeatureMotionPreview featureId={feature.id} scrollProgress={smoothProgress} />
+          </div>
+        </motion.div>
+      </div>
+    </article>
+  );
+};
+
 export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) => {
   const reduced = prefersReducedMotion();
   const [typedText, setTypedText] = useState(reduced ? TYPED_DESCRIPTION : '');
   const [typingDone, setTypingDone] = useState(reduced);
-  const [introSettled, setIntroSettled] = useState(reduced);
+  const [introSettled] = useState(true);
   const [replaySeed, setReplaySeed] = useState(0);
   const [activeShape, setActiveShape] = useState<ParticleShapeId>('hero');
   const [disintegratePulse, setDisintegratePulse] = useState(0);
+  const [hoveredLetterIdx, setHoveredLetterIdx] = useState<number | null>(null);
 
-  // Smooth pointer parallax for the pastel gradient spots on white
   const spotParallaxRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
-  // Act 1 Choreography: Brand letters -> Typing effect -> Smooth upward glide
+  // Continuous page scroll progress for top hairline loader & interactive chapter rail
+  const { scrollYProgress } = useScroll();
+  const smoothPageProgress = useSpring(scrollYProgress, {
+    stiffness: 120,
+    damping: 28,
+    mass: 0.4,
+  });
+
+  // Gentle scroll fade only after scrolling well past the hero (never shifts FocusX up behind navbar)
+  const heroScrollOpacity = useTransform(smoothPageProgress, [0, 0.16], [1, 0.45]);
+
+  // Dynamic scroll-driven trajectories for the colorful background gradient spots on white
+  const spotAX = useTransform(smoothPageProgress, [0, 0.35, 0.7, 1], ['0vw', '34vw', '14vw', '46vw']);
+  const spotAY = useTransform(smoothPageProgress, [0, 0.5, 1], ['0vh', '38vh', '16vh']);
+  const spotAScale = useTransform(smoothPageProgress, [0, 0.5, 1], [1, 1.18, 0.96]);
+
+  const spotBX = useTransform(smoothPageProgress, [0, 0.4, 0.8, 1], ['0vw', '-36vw', '-12vw', '-42vw']);
+  const spotBY = useTransform(smoothPageProgress, [0, 0.5, 1], ['0vh', '42vh', '22vh']);
+  const spotBScale = useTransform(smoothPageProgress, [0, 0.5, 1], [1, 0.92, 1.16]);
+
+  const spotCX = useTransform(smoothPageProgress, [0, 0.45, 1], ['0vw', '38vw', '8vw']);
+  const spotCY = useTransform(smoothPageProgress, [0, 0.5, 1], ['0vh', '-42vh', '-18vh']);
+
+  const spotDX = useTransform(smoothPageProgress, [0, 0.5, 1], ['0vw', '-38vw', '-14vw']);
+  const spotDY = useTransform(smoothPageProgress, [0, 0.5, 1], ['0vh', '-34vh', '-54vh']);
+
+  // Ensure Lenis immediately knows the full document height on mount
+  useEffect(() => {
+    refreshLenis();
+    const t1 = window.setTimeout(refreshLenis, 140);
+    const t2 = window.setTimeout(refreshLenis, 520);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, []);
+
+  // Hero subtitle typing animation (non-blocking — page & navbar are immediately ready with no loader)
   useEffect(() => {
     if (reduced) {
       setTypedText(TYPED_DESCRIPTION);
       setTypingDone(true);
-      setIntroSettled(true);
       return;
     }
 
     setTypedText('');
     setTypingDone(false);
-    setIntroSettled(false);
 
     let index = 0;
     let typeTimer: number | undefined;
-    let settleTimer: number | undefined;
 
     const startTimer = window.setTimeout(() => {
       const stepType = () => {
@@ -429,27 +678,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
         setTypedText(TYPED_DESCRIPTION.slice(0, index));
         if (index < TYPED_DESCRIPTION.length) {
           const ch = TYPED_DESCRIPTION[index - 1];
-          const pause = ch === ',' || ch === '.' ? 82 : 21 + (index % 3) * 6;
+          const pause = ch === ',' || ch === '.' ? 72 : 18 + (index % 3) * 5;
           typeTimer = window.setTimeout(stepType, pause);
         } else {
           setTypingDone(true);
-          settleTimer = window.setTimeout(() => {
-            setIntroSettled(true);
-            setDisintegratePulse((p) => p + 1);
-          }, 420);
         }
       };
       stepType();
-    }, 620);
+    }, 320);
 
     return () => {
       window.clearTimeout(startTimer);
       if (typeTimer) window.clearTimeout(typeTimer);
-      if (settleTimer) window.clearTimeout(settleTimer);
     };
   }, [reduced, replaySeed]);
 
-  // Subtle GPU parallax on the white pastel gradient spots following cursor smoothly
+  // Smooth GPU parallax on the white pastel gradient spots following cursor
   useEffect(() => {
     if (reduced) return;
     let targetX = 0;
@@ -461,8 +705,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
     const onMove = (e: PointerEvent) => {
       const nx = e.clientX / window.innerWidth - 0.5;
       const ny = e.clientY / window.innerHeight - 0.5;
-      targetX = nx * 34;
-      targetY = ny * 26;
+      targetX = nx * 36;
+      targetY = ny * 28;
     };
 
     const tick = () => {
@@ -483,7 +727,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
     };
   }, [reduced]);
 
-  // Morph background particles smoothly as each feature enters view one by one
+  // Morph single-color particles smoothly into each topic silhouette as user scrolls
   useEffect(() => {
     if (!introSettled) {
       setActiveShape('hero');
@@ -505,7 +749,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
           if (shape) setActiveShape(shape);
         }
       },
-      { threshold: [0.3, 0.55], rootMargin: '-12% 0px -18% 0px' }
+      { threshold: [0.25, 0.5, 0.72], rootMargin: '-14% 0px -18% 0px' }
     );
 
     Object.values(sectionRefs.current).forEach((el) => {
@@ -516,15 +760,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
   }, [introSettled]);
 
   const handleJumpToFeature = (id: string) => {
-    if (!introSettled) {
-      setTypedText(TYPED_DESCRIPTION);
-      setTypingDone(true);
-      setIntroSettled(true);
-      window.setTimeout(() => {
-        lenisScrollTo(`#landing-${id}`, { duration: 1.05, offset: -76 });
-      }, 120);
-      return;
-    }
     lenisScrollTo(`#landing-${id}`, { duration: 1.05, offset: -76 });
   };
 
@@ -536,251 +771,346 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
     }, 320);
   };
 
+  const registerSectionRef = (id: string, el: HTMLElement | null) => {
+    sectionRefs.current[id] = el;
+  };
+
   return (
     <div className="relative min-h-screen bg-white text-[#141218] overflow-x-clip selection:bg-[#006948]/15 selection:text-[#006948]">
-      {/* Layer 0: Pure White Canvas with Smoothly Drifting Pastel Gradient Color Spots */}
+      {/* Layer 0: Pure White Canvas with Scroll-Moving & Smoothly Drifting Pastel Gradient Spots */}
       <div
         aria-hidden="true"
         className="fixed inset-0 z-0 bg-white pointer-events-none overflow-hidden"
       >
         <div ref={spotParallaxRef} className="absolute -inset-12 will-change-transform">
-          {/* Spot 1: Soft Rose-Blush */}
-          <div
-            className="fx-spot-a absolute -top-[8%] -left-[6%] w-[46vw] h-[46vw] min-w-[340px] min-h-[340px] max-w-[680px] max-h-[680px] rounded-full blur-[78px] opacity-75"
-            style={{
-              background:
-                'radial-gradient(circle at 40% 40%, rgba(255, 185, 249, 0.62) 0%, rgba(251, 207, 232, 0.34) 48%, rgba(255, 255, 255, 0) 74%)',
-            }}
-          />
-          {/* Spot 2: Fresh Mint-Emerald */}
-          <div
-            className="fx-spot-b absolute top-[6%] -right-[8%] w-[44vw] h-[44vw] min-w-[320px] min-h-[320px] max-w-[660px] max-h-[660px] rounded-full blur-[82px] opacity-75"
-            style={{
-              background:
-                'radial-gradient(circle at 55% 42%, rgba(110, 231, 183, 0.56) 0%, rgba(167, 243, 208, 0.3) 48%, rgba(255, 255, 255, 0) 74%)',
-            }}
-          />
-          {/* Spot 3: Airy Sky-Lavender */}
-          <div
-            className="fx-spot-c absolute bottom-[-10%] left-[12%] w-[42vw] h-[42vw] min-w-[300px] min-h-[300px] max-w-[620px] max-h-[620px] rounded-full blur-[86px] opacity-70"
-            style={{
-              background:
-                'radial-gradient(circle at 50% 50%, rgba(196, 181, 253, 0.52) 0%, rgba(186, 230, 253, 0.32) 50%, rgba(255, 255, 255, 0) 75%)',
-            }}
-          />
-          {/* Spot 4: Warm Apricot-Gold */}
-          <div
-            className="fx-spot-d absolute bottom-[4%] right-[4%] w-[38vw] h-[38vw] min-w-[280px] min-h-[280px] max-w-[560px] max-h-[560px] rounded-full blur-[84px] opacity-70"
-            style={{
-              background:
-                'radial-gradient(circle at 48% 52%, rgba(253, 230, 138, 0.56) 0%, rgba(254, 205, 211, 0.34) 48%, rgba(255, 255, 255, 0) 74%)',
-            }}
-          />
+          <motion.div
+            style={{ x: spotAX, y: spotAY, scale: spotAScale }}
+            className="absolute -top-[8%] -left-[6%] will-change-transform"
+          >
+            <div
+              className="fx-spot-a w-[46vw] h-[46vw] min-w-[340px] min-h-[340px] max-w-[680px] max-h-[680px] rounded-full blur-[76px] opacity-85"
+              style={{
+                background:
+                  'radial-gradient(circle at 40% 40%, rgba(255, 165, 244, 0.68) 0%, rgba(251, 207, 232, 0.38) 48%, rgba(255, 255, 255, 0) 74%)',
+              }}
+            />
+          </motion.div>
+          <motion.div
+            style={{ x: spotBX, y: spotBY, scale: spotBScale }}
+            className="absolute top-[6%] -right-[8%] will-change-transform"
+          >
+            <div
+              className="fx-spot-b w-[44vw] h-[44vw] min-w-[320px] min-h-[320px] max-w-[660px] max-h-[660px] rounded-full blur-[80px] opacity-85"
+              style={{
+                background:
+                  'radial-gradient(circle at 55% 42%, rgba(92, 228, 178, 0.62) 0%, rgba(167, 243, 208, 0.34) 48%, rgba(255, 255, 255, 0) 74%)',
+              }}
+            />
+          </motion.div>
+          <motion.div
+            style={{ x: spotCX, y: spotCY }}
+            className="absolute bottom-[-10%] left-[12%] will-change-transform"
+          >
+            <div
+              className="fx-spot-c w-[42vw] h-[42vw] min-w-[300px] min-h-[300px] max-w-[620px] max-h-[620px] rounded-full blur-[84px] opacity-80"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 50%, rgba(182, 165, 255, 0.6) 0%, rgba(186, 230, 253, 0.38) 50%, rgba(255, 255, 255, 0) 75%)',
+              }}
+            />
+          </motion.div>
+          <motion.div
+            style={{ x: spotDX, y: spotDY }}
+            className="absolute bottom-[4%] right-[4%] will-change-transform"
+          >
+            <div
+              className="fx-spot-d w-[38vw] h-[38vw] min-w-[280px] min-h-[280px] max-w-[560px] max-h-[560px] rounded-full blur-[80px] opacity-80"
+              style={{
+                background:
+                  'radial-gradient(circle at 48% 52%, rgba(253, 224, 120, 0.64) 0%, rgba(254, 198, 208, 0.38) 48%, rgba(255, 255, 255, 0) 74%)',
+              }}
+            />
+          </motion.div>
         </div>
       </div>
 
-      {/* Layer 1: Cursor-Reactive Particle Morphism & Disintegration Canvas */}
+      {/* Layer 1: High-Density Fine Single-Color Cursor-Reactive Topic Particle Canvas */}
       <LandingParticleCanvas
         activeShape={activeShape}
         disintegratePulse={disintegratePulse}
       />
 
-      {/* Top Navigation Bar (Strict 3-Zone Top Bar Contract, appears smoothly after intro lifts) */}
+      {/* Floating Ultra-Liquid Glass Capsule Navbar + Live Scroll Progress Hairline */}
       <motion.header
-        initial={{ opacity: 0, y: -16 }}
-        animate={{ opacity: introSettled ? 1 : 0, y: introSettled ? 0 : -16 }}
+        initial={{ opacity: 0, y: -18 }}
+        animate={{ opacity: introSettled ? 1 : 0, y: introSettled ? 0 : -18 }}
         transition={{ duration: 0.65, ease: FLOW_EASE }}
-        className={`fixed top-0 left-0 right-0 z-30 h-16 bg-white/75 backdrop-blur-xl border-b border-[#141218]/[0.06] transform-gpu ${
+        className={`fixed top-3 left-3 right-3 sm:left-6 sm:right-6 z-40 h-[62px] max-w-[1160px] mx-auto rounded-full fx-liquid-glass overflow-hidden transform-gpu ${
           introSettled ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        <div className="max-w-[1200px] mx-auto h-full px-5 sm:px-8 flex items-center justify-between gap-8">
-          {/* Zone 1: Single clean wordmark */}
+        <div className="relative z-10 h-full px-4 sm:px-7 flex items-center justify-between gap-8">
+          {/* Zone 1: Interactive hover-wave wordmark */}
           <button
             type="button"
             onClick={() => lenisScrollTo(0, { duration: 0.9 })}
-            className="fx-lemon text-lg font-bold tracking-wide text-[#141218] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948] rounded-md"
+            className="group fx-lemon text-lg font-bold tracking-wide text-[#141218] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948] rounded-md inline-flex items-baseline"
           >
-            Focus<span className="text-[#006948]">X</span>
+            {BRAND_LETTERS.map((ch, idx) => (
+              <motion.span
+                key={`nav-${ch}-${idx}`}
+                whileHover={{ y: -3, rotate: idx % 2 === 0 ? -6 : 6 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                className={`inline-block ${ch === 'X' ? 'text-[#006948]' : ''}`}
+              >
+                {ch}
+              </motion.span>
+            ))}
           </button>
 
-          {/* Zone 2: 4 clean single-line text links */}
+          {/* Zone 2: 4 clean single-line text links with kinetic hover roll */}
           <nav
             aria-label="Landing sections"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#524B57]"
+            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#463F4D]"
           >
             <button
               type="button"
               onClick={() => handleJumpToFeature('focus')}
-              className="hover:text-[#141218] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="group hover:text-[#006948] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Focus
+              <HoverRollText text="Focus" />
             </button>
             <button
               type="button"
               onClick={() => handleJumpToFeature('tasks')}
-              className="hover:text-[#141218] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="group hover:text-[#006948] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Tasks
+              <HoverRollText text="Tasks" />
             </button>
             <button
               type="button"
               onClick={() => handleJumpToFeature('reading')}
-              className="hover:text-[#141218] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="group hover:text-[#006948] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Reading
+              <HoverRollText text="Reading" />
             </button>
             <button
               type="button"
               onClick={() => handleJumpToFeature('handwriting')}
-              className="hover:text-[#141218] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="group hover:text-[#006948] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Handwriting
+              <HoverRollText text="Handwriting" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleJumpToFeature('games')}
+              className="group hover:text-[#006948] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <HoverRollText text="Games" />
             </button>
           </nav>
 
-          {/* Zone 3: 1 primary action */}
+          {/* Zone 3: 1 primary action with kinetic hover roll */}
           <button
             type="button"
             onClick={() => onEnterWorkspace('overview')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-xs font-semibold transition-colors duration-300 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
+            className="group inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-xs font-semibold transition-colors duration-300 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
           >
-            <span>Open Workspace</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <HoverRollText text="Open Workspace" />
+            <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
           </button>
         </div>
+
+        {/* Continuous Scroll-Linked Progress Loader Bar */}
+        <motion.div
+          aria-hidden="true"
+          style={{ scaleX: smoothPageProgress, transformOrigin: 'left' }}
+          className="absolute bottom-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#006948] via-[#14B8A6] to-[#EC4899] will-change-transform"
+        />
       </motion.header>
+
+      {/* Interactive Right-Edge Chapter Scroll Rail (Desktop, after intro settles) */}
+      {introSettled && (
+        <nav
+          aria-label="Feature chapter progress"
+          className="hidden xl:flex fixed right-6 top-1/2 -translate-y-1/2 z-30 flex-col items-end gap-2.5"
+        >
+          {LANDING_FEATURES.map((f) => {
+            const isActive = activeShape === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => handleJumpToFeature(f.id)}
+                title={`${f.number}. ${f.name}`}
+                className="group flex items-center gap-2.5 py-0.5 cursor-pointer focus-visible:outline-none"
+              >
+                <span
+                  className={`text-[11px] font-medium transition-all duration-300 ${
+                    isActive
+                      ? 'opacity-100 translate-x-0 text-[#006948]'
+                      : 'opacity-0 translate-x-1.5 group-hover:opacity-100 group-hover:translate-x-0 text-[#6B6373]'
+                  }`}
+                >
+                  {f.name}
+                </span>
+                <span
+                  className={`block rounded-full transition-all duration-300 ${
+                    isActive
+                      ? 'w-6 h-1.5 bg-[#006948]'
+                      : 'w-2 h-1.5 bg-[#141218]/20 group-hover:w-4 group-hover:bg-[#006948]/60'
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       {/* Main Content Layer */}
       <div className="relative z-10">
-        {/* ACT 1: Monumental Brand Title + Typing Description + Smooth Upward Glide */}
+        {/* ACT 1: Interactive Hoverable Big Brand Title + Typing Description + Smooth Upward Glide */}
         <section
-          ref={(el) => {
-            sectionRefs.current['hero'] = el;
-          }}
+          ref={(el) => registerSectionRef('hero', el)}
           data-particle-shape="hero"
-          className="min-h-[100svh] max-w-[1160px] mx-auto px-5 sm:px-8 flex flex-col items-center justify-center relative"
+          className="min-h-[100svh] max-w-[1160px] mx-auto px-5 sm:px-8 pt-24 sm:pt-28 pb-16 flex flex-col items-center justify-center relative"
         >
           <motion.div
             key={replaySeed}
-            initial={false}
-            animate={{
-              y: introSettled ? -56 : 0,
-              scale: introSettled ? 0.94 : 1,
-            }}
-            transition={{ duration: 1.08, ease: FLOW_EASE }}
+            style={introSettled ? { opacity: heroScrollOpacity } : undefined}
             className="w-full flex flex-col items-center text-center will-change-transform"
           >
-            {/* Big Font FocusX Brand Display */}
-            <h1
-              aria-label="FocusX"
-              className="flex items-baseline justify-center select-none leading-[0.94] tracking-[-0.03em]"
-            >
-              {BRAND_LETTERS.map((letter, idx) => {
-                const isX = letter === 'X';
-                return (
-                  <span
-                    key={`${letter}-${idx}`}
-                    className="inline-block overflow-hidden pb-2 pt-1"
-                  >
-                    <motion.span
-                      initial={reduced ? { y: 0, opacity: 1 } : { y: '115%', opacity: 0, rotateX: -28 }}
-                      animate={{ y: '0%', opacity: 1, rotateX: 0 }}
-                      transition={{
-                        duration: 0.88,
-                        delay: 0.08 + idx * 0.07,
-                        ease: FLOW_EASE,
-                      }}
-                      className={`fx-lemon inline-block text-[clamp(4.2rem,12.5vw,9.25rem)] font-bold will-change-transform ${
-                        isX
-                          ? 'text-transparent bg-clip-text bg-gradient-to-br from-[#006948] via-[#0D9488] to-[#EC4899]'
-                          : 'text-[#141218]'
-                      }`}
-                    >
-                      {letter}
-                    </motion.span>
-                  </span>
-                );
-              })}
-            </h1>
-
-            {/* Typing Effect Description */}
-            <div className="mt-5 sm:mt-7 min-h-[3.8rem] sm:min-h-[4.2rem] max-w-2xl px-2 flex items-start justify-center">
-              <p className="text-base sm:text-xl md:text-[22px] text-[#3E3744] font-normal leading-relaxed tracking-[-0.01em]">
-                <span>{typedText}</span>
-                {!introSettled && (
-                  <span
-                    aria-hidden="true"
-                    className={`inline-block w-[2.5px] h-[1.08em] ml-1 align-[-0.14em] rounded-full bg-[#006948] ${
-                      typingDone ? 'fx-typing-caret' : ''
-                    }`}
-                  />
-                )}
-              </p>
-            </div>
-
-            {/* Action & Scroll Cue Unveiled Right After Smooth Upward Move */}
             <motion.div
-              initial={{ opacity: 0, y: 26 }}
+              initial={false}
               animate={{
-                opacity: introSettled ? 1 : 0,
-                y: introSettled ? 0 : 26,
+                y: introSettled ? 0 : 28,
+                scale: introSettled ? 0.96 : 1,
               }}
-              transition={{ duration: 0.85, delay: introSettled ? 0.22 : 0, ease: FLOW_EASE }}
-              className={`mt-7 sm:mt-9 flex flex-col items-center gap-6 ${
-                introSettled ? 'pointer-events-auto' : 'pointer-events-none'
-              }`}
+              transition={{ duration: 1.05, ease: FLOW_EASE }}
+              className="w-full flex flex-col items-center text-center will-change-transform"
             >
-              <div className="flex flex-wrap items-center justify-center gap-4">
-                <motion.button
-                  type="button"
-                  whileHover={{ y: -2, scale: 1.015 }}
-                  whileTap={{ scale: 0.97 }}
-                  transition={SOFT_SPRING}
-                  onClick={() => onEnterWorkspace('overview')}
-                  className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#141218] hover:bg-[#006948] text-white text-sm font-semibold shadow-[0_14px_34px_-12px_rgba(0,105,72,0.42)] transition-colors duration-300 cursor-pointer whitespace-nowrap"
-                >
-                  <span>Enter FocusX Workspace</span>
-                  <ArrowRight className="w-4 h-4" />
-                </motion.button>
+              {/* Big Font FocusX Brand Display with Individual Interactive Letter Movement on Hover */}
+              <h1
+                aria-label="FocusX"
+                onMouseLeave={() => setHoveredLetterIdx(null)}
+                className="flex items-baseline justify-center select-none leading-[0.94] tracking-[-0.03em] cursor-default"
+              >
+                {BRAND_LETTERS.map((letter, idx) => {
+                  const isX = letter === 'X';
+                  const distance =
+                    hoveredLetterIdx === null ? 99 : Math.abs(hoveredLetterIdx - idx);
+                  const hoverLift =
+                    distance === 0 ? -16 : distance === 1 ? -6 : 0;
+                  const hoverTilt =
+                    distance === 0
+                      ? idx % 2 === 0
+                        ? -7
+                        : 7
+                      : distance === 1
+                        ? hoveredLetterIdx! < idx
+                          ? 3.5
+                          : -3.5
+                        : 0;
+                  const hoverScale = distance === 0 ? 1.1 : distance === 1 ? 1.03 : 1;
 
-                <button
-                  type="button"
-                  onClick={() => handleJumpToFeature('focus')}
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-medium text-[#3E3744] hover:text-[#141218] bg-white/75 hover:bg-white border border-[#141218]/10 backdrop-blur-md transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>Explore Features</span>
-                  <ArrowDown className="w-4 h-4" />
-                </button>
+                  return (
+                    <span
+                      key={`${letter}-${idx}`}
+                      className="inline-block overflow-visible px-[0.015em] pb-2 pt-3"
+                      onMouseEnter={() => {
+                        setHoveredLetterIdx(idx);
+                        setDisintegratePulse((p) => p + 1);
+                      }}
+                    >
+                      <motion.span
+                        initial={
+                          reduced
+                            ? { y: 0, opacity: 1 }
+                            : { y: '105%', opacity: 0, rotateX: -26 }
+                        }
+                        animate={{
+                          y: hoverLift,
+                          opacity: 1,
+                          rotateX: 0,
+                          rotate: hoverTilt,
+                          scale: hoverScale,
+                        }}
+                        transition={
+                          hoveredLetterIdx !== null
+                            ? { type: 'spring', stiffness: 360, damping: 18, mass: 0.65 }
+                            : {
+                                duration: 0.88,
+                                delay: 0.08 + idx * 0.07,
+                                ease: FLOW_EASE,
+                              }
+                        }
+                        className={`fx-lemon inline-block text-[clamp(3.8rem,11.5vw,8.6rem)] font-bold will-change-transform ${
+                          isX
+                            ? 'text-transparent bg-clip-text bg-gradient-to-br from-[#006948] via-[#0D9488] to-[#EC4899]'
+                            : 'text-[#141218]'
+                        }`}
+                      >
+                        {letter}
+                      </motion.span>
+                    </span>
+                  );
+                })}
+              </h1>
+
+              {/* Typing Effect Description */}
+              <div className="mt-5 sm:mt-6 min-h-[3.6rem] sm:min-h-[4rem] max-w-2xl px-2 flex items-start justify-center">
+                <p className="text-base sm:text-xl md:text-[21px] text-[#3E3744] font-normal leading-relaxed tracking-[-0.01em]">
+                  <span>{typedText}</span>
+                  {!typingDone && (
+                    <span
+                      aria-hidden="true"
+                      className="inline-block w-[2.5px] h-[1.08em] ml-1 align-[-0.14em] rounded-full bg-[#006948] fx-typing-caret"
+                    />
+                  )}
+                </p>
               </div>
 
-              {/* Clean unboxed editorial cue */}
-              <div className="flex items-center gap-2.5 text-xs text-[#6B6373]">
-                <span>Move cursor to scatter particles</span>
-                <span aria-hidden="true">·</span>
-                <span>Scroll to reveal all 7 tools</span>
-              </div>
+              {/* Action & Scroll Cue Immediately Ready (no startup loading screen) */}
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.7, delay: 0.15, ease: FLOW_EASE }}
+                className="mt-7 sm:mt-8 flex flex-col items-center gap-6 pointer-events-auto"
+              >
+                <div className="flex flex-wrap items-center justify-center gap-4">
+                  <motion.button
+                    type="button"
+                    whileHover={{ y: -2, scale: 1.015 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={SOFT_SPRING}
+                    onClick={() => onEnterWorkspace('overview')}
+                    className="group inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#141218] hover:bg-[#006948] text-white text-sm font-semibold shadow-[0_14px_34px_-12px_rgba(0,105,72,0.42)] transition-colors duration-300 cursor-pointer whitespace-nowrap"
+                  >
+                    <HoverRollText text="Enter FocusX Workspace" />
+                    <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+                  </motion.button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToFeature('focus')}
+                    className="group inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-medium text-[#3E3744] hover:text-[#141218] bg-white/75 hover:bg-white border border-[#141218]/10 backdrop-blur-md transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <HoverRollText text="Explore Features" />
+                    <ArrowDown className="w-4 h-4 transition-transform duration-300 group-hover:translate-y-0.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2.5 text-xs text-[#6B6373]">
+                  <span>Hover letters or move cursor to scatter particles</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Scroll to morph each tool</span>
+                </div>
+              </motion.div>
             </motion.div>
           </motion.div>
-
-          {/* Subtle Skip link while typing intro plays */}
-          {!introSettled && (
-            <button
-              type="button"
-              onClick={() => {
-                setTypedText(TYPED_DESCRIPTION);
-                setTypingDone(true);
-                setIntroSettled(true);
-                setDisintegratePulse((p) => p + 1);
-              }}
-              className="absolute bottom-8 text-xs font-medium text-[#8A7E92] hover:text-[#141218] transition-colors cursor-pointer"
-            >
-              Skip intro
-            </button>
-          )}
         </section>
 
-        {/* ACT 2: Sequential Feature Showcase — One by One with Cute Logos & Distinct Animations */}
+        {/* ACT 2: Multi-Layered Sequential Feature Showcase — One by One */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: introSettled ? 1 : 0 }}
@@ -788,7 +1118,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
           className={introSettled ? 'block' : 'hidden'}
         >
           <div className="max-w-[1120px] mx-auto px-5 sm:px-8 pb-12">
-            {/* Clean Editorial Chapter Intro */}
+            {/* Editorial Chapter Intro */}
             <motion.div
               initial={{ opacity: 0, y: 24 }}
               whileInView={{ opacity: 1, y: 0 }}
@@ -800,151 +1130,74 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
                 <p className="text-xs font-medium tracking-[0.14em] text-[#006948] uppercase">
                   Inside FocusX
                 </p>
-                <h2 className="fx-luxury-heading text-3xl sm:text-5xl font-semibold text-[#141218] mt-2 leading-tight">
+                <h2 className="fx-luxury-heading text-[42px] sm:text-[56px] lg:text-[68px] font-semibold text-[#141218] mt-2 leading-[1.02]">
                   Seven study tools, designed to work as one.
                 </h2>
               </div>
               <p className="text-sm text-[#5C5464] max-w-sm leading-relaxed">
-                Each module keeps its own quiet workspace while sharing your live timer, tasks, and reading progress.
+                Scroll gently through each workspace as background particles reshape into the tool in view.
               </p>
             </motion.div>
 
-            {/* Features Described One by One */}
+            {/* Layered Parallax Feature Sections */}
             <div className="divide-y divide-[#141218]/[0.08]">
-              {LANDING_FEATURES.map((feature, index) => {
-                const isReversed = index % 2 === 1;
-                return (
-                  <article
-                    key={feature.id}
-                    id={`landing-${feature.id}`}
-                    ref={(el) => {
-                      sectionRefs.current[feature.id] = el;
-                    }}
-                    data-particle-shape={feature.id}
-                    className="py-16 sm:py-24 scroll-mt-20"
-                  >
-                    <div
-                      className={`grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center ${
-                        isReversed ? 'lg:[&>*:first-child]:order-2' : ''
-                      }`}
-                    >
-                      {/* Copy + Cute Character Logo */}
-                      <motion.div
-                        initial={{ opacity: 0, y: 30 }}
-                        whileInView={{ opacity: 1, y: 0 }}
-                        viewport={{ once: true, amount: 0.28 }}
-                        transition={{ duration: 0.78, ease: FLOW_EASE }}
-                        className="lg:col-span-6 space-y-5"
-                      >
-                        <div className="flex items-center gap-4">
-                          <motion.div
-                            initial={{ scale: 0.82, opacity: 0, rotate: -6 }}
-                            whileInView={{ scale: 1, opacity: 1, rotate: 0 }}
-                            viewport={{ once: true, amount: 0.4 }}
-                            transition={{ duration: 0.68, delay: 0.08, ease: FLOW_EASE }}
-                            className="shrink-0"
-                          >
-                            <CuteFeatureLogo featureId={feature.id} className="w-16 h-16 sm:w-[72px] sm:h-[72px]" />
-                          </motion.div>
-                          <div>
-                            <div className="flex items-center gap-2 text-xs text-[#6B6373]">
-                              <span
-                                className="fx-lemon font-bold tabular-nums"
-                                style={{ color: feature.accentHex }}
-                              >
-                                {feature.number}.
-                              </span>
-                              <span className="font-semibold text-[#141218] text-sm">
-                                {feature.name}
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#6B6373] mt-1">
-                              {feature.meta.map((m, i) => (
-                                <React.Fragment key={m}>
-                                  {i > 0 && <span aria-hidden="true">·</span>}
-                                  <span>{m}</span>
-                                </React.Fragment>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-
-                        <h3 className="fx-luxury-heading text-3xl sm:text-[38px] font-semibold text-[#141218] leading-[1.12] tracking-[-0.01em]">
-                          {feature.headline}
-                        </h3>
-
-                        <p className="text-[15px] sm:text-base text-[#4D4555] leading-[1.7] max-w-xl">
-                          {feature.description}
-                        </p>
-
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => onEnterWorkspace(feature.id)}
-                            className="group inline-flex items-center gap-2 text-sm font-semibold text-[#141218] hover:text-[#006948] transition-colors cursor-pointer"
-                          >
-                            <span>{feature.ctaLabel}</span>
-                            <ArrowRight className="w-4 h-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:translate-x-1" />
-                          </button>
-                        </div>
-                      </motion.div>
-
-                      {/* Animated Interactive Preview Panel */}
-                      <motion.div
-                        initial={{ opacity: 0, y: 34, scale: 0.97 }}
-                        whileInView={{ opacity: 1, y: 0, scale: 1 }}
-                        viewport={{ once: true, amount: 0.25 }}
-                        transition={{ duration: 0.85, delay: 0.1, ease: FLOW_EASE }}
-                        className="lg:col-span-6"
-                      >
-                        <div
-                          className={`rounded-3xl bg-gradient-to-br ${feature.softTint} backdrop-blur-md border border-[#141218]/[0.08] p-6 sm:p-8 shadow-[0_20px_50px_-28px_rgba(20,18,24,0.16)]`}
-                        >
-                          <FeatureMotionPreview featureId={feature.id} />
-                        </div>
-                      </motion.div>
-                    </div>
-                  </article>
-                );
-              })}
+              {LANDING_FEATURES.map((feature, index) => (
+                <LayeredFeatureSection
+                  key={feature.id}
+                  feature={feature}
+                  index={index}
+                  registerRef={registerSectionRef}
+                  onEnterFeature={(sec) => onEnterWorkspace(sec)}
+                />
+              ))}
             </div>
           </div>
 
-          {/* ACT 3: Clean Closing Conversion Band & Quiet Footer */}
+          {/* ACT 3: Closing CTA & Quiet Footer */}
           <section className="max-w-[1120px] mx-auto px-5 sm:px-8 pt-10 pb-20">
             <motion.div
               initial={{ opacity: 0, y: 26 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, amount: 0.35 }}
               transition={{ duration: 0.8, ease: FLOW_EASE }}
-              className="rounded-3xl bg-white/80 backdrop-blur-md border border-[#141218]/[0.08] px-6 py-14 sm:px-12 sm:py-16 text-center shadow-[0_24px_60px_-32px_rgba(0,105,72,0.18)]"
+              className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#C8F7E2]/90 via-[#FCE7F3]/90 to-[#DCE4FF]/92 backdrop-blur-md border border-[#10B981]/28 px-6 py-14 sm:px-12 sm:py-16 text-center shadow-[0_28px_70px_-28px_rgba(0,105,72,0.28)]"
             >
-              <h2 className="fx-luxury-heading text-3xl sm:text-5xl font-semibold text-[#141218] max-w-2xl mx-auto leading-tight">
-                Start your next calm study session in FocusX.
-              </h2>
-              <p className="text-sm sm:text-base text-[#5C5464] max-w-lg mx-auto mt-4 leading-relaxed">
-                All seven tools run locally in your browser with automatic saving and instant switching.
-              </p>
-              <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-                <motion.button
-                  type="button"
-                  whileHover={{ y: -2, scale: 1.015 }}
-                  whileTap={{ scale: 0.97 }}
-                  transition={SOFT_SPRING}
-                  onClick={() => onEnterWorkspace('overview')}
-                  className="inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#006948] hover:bg-[#00553A] text-white text-sm font-semibold shadow-[0_14px_34px_-12px_rgba(0,105,72,0.5)] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>Enter FocusX Workspace</span>
-                  <ArrowRight className="w-4 h-4" />
-                </motion.button>
-                <button
-                  type="button"
-                  onClick={handleReplayIntro}
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-medium text-[#4D4555] hover:text-[#141218] border border-[#141218]/10 bg-white/85 hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Replay Intro</span>
-                </button>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[#FDE68A]/45 blur-3xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-[#6EE7B7]/40 blur-3xl"
+              />
+              <div className="relative z-10">
+                <h2 className="fx-luxury-heading text-[42px] sm:text-[56px] lg:text-[64px] font-semibold text-[#141218] max-w-3xl mx-auto leading-[1.03]">
+                  Start your next calm study session in FocusX.
+                </h2>
+                <p className="text-sm sm:text-base text-[#4B4454] max-w-lg mx-auto mt-4 leading-relaxed">
+                  All seven tools run locally in your browser with automatic saving and instant switching.
+                </p>
+                <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+                  <motion.button
+                    type="button"
+                    whileHover={{ y: -2, scale: 1.015 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={SOFT_SPRING}
+                    onClick={() => onEnterWorkspace('overview')}
+                    className="group inline-flex items-center gap-2.5 px-7 py-3.5 rounded-2xl bg-[#006948] hover:bg-[#00553A] text-white text-sm font-semibold shadow-[0_14px_34px_-12px_rgba(0,105,72,0.5)] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <HoverRollText text="Enter FocusX Workspace" />
+                    <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+                  </motion.button>
+                  <button
+                    type="button"
+                    onClick={handleReplayIntro}
+                    className="group inline-flex items-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-medium text-[#4D4555] hover:text-[#141218] border border-[#141218]/12 bg-white/85 hover:bg-white transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 transition-transform duration-300 group-hover:-rotate-45" />
+                    <HoverRollText text="Replay Intro" />
+                  </button>
+                </div>
               </div>
             </motion.div>
           </section>

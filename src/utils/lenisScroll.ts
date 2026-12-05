@@ -17,6 +17,18 @@ export function resumeLenis() {
 }
 
 /**
+ * Forces Lenis & GSAP ScrollTrigger to re-measure full document height
+ * immediately after dynamic sections expand or reveal.
+ */
+export function refreshLenis() {
+  if (!activeLenis) return;
+  window.requestAnimationFrame(() => {
+    activeLenis?.resize();
+    ScrollTrigger.refresh();
+  });
+}
+
+/**
  * Smoothly scrolls to top (or any Y coordinate / selector) using Lenis when active,
  * falling back cleanly to native scrollTo if reduced-motion is enabled.
  */
@@ -25,6 +37,7 @@ export function lenisScrollTo(
   options?: { immediate?: boolean; duration?: number; offset?: number }
 ) {
   if (activeLenis) {
+    activeLenis.resize();
     activeLenis.scrollTo(target, {
       immediate: options?.immediate ?? false,
       duration: options?.duration ?? 1.05,
@@ -39,7 +52,7 @@ export function lenisScrollTo(
 /**
  * Mounts Darkroom Engineering's Lenis ultra-fluid inertial smooth-scroll engine globally,
  * tuned with low-lerp continuous momentum, smooth nested scroller adoption,
- * ResizeObserver height tracking, and frame-for-frame GSAP ScrollTrigger sync.
+ * ResizeObserver height tracking on root + body, and frame-for-frame GSAP ScrollTrigger sync.
  */
 export function useLenisSmoothScroll(routeKey?: string) {
   useEffect(() => {
@@ -52,7 +65,7 @@ export function useLenisSmoothScroll(routeKey?: string) {
       orientation: 'vertical',
       gestureOrientation: 'vertical',
       smoothWheel: true,
-      wheelMultiplier: 0.88,
+      wheelMultiplier: 0.9,
       syncTouch: true,
       syncTouchLerp: 0.06,
       touchMultiplier: 1.35,
@@ -88,25 +101,40 @@ export function useLenisSmoothScroll(routeKey?: string) {
 
     // Keep Lenis & ScrollTrigger seamlessly synced when dynamic sections expand or collapse
     let resizeRaf = 0;
+    const scheduleResize = () => {
+      if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
+      resizeRaf = window.requestAnimationFrame(() => {
+        lenis.resize();
+        ScrollTrigger.refresh();
+        resizeRaf = 0;
+      });
+    };
+
     const resizeObserver =
-      typeof ResizeObserver !== 'undefined'
-        ? new ResizeObserver(() => {
-            if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
-            resizeRaf = window.requestAnimationFrame(() => {
-              lenis.resize();
-              ScrollTrigger.refresh();
-              resizeRaf = 0;
-            });
-          })
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleResize) : null;
+
+    if (resizeObserver) {
+      if (document.body) resizeObserver.observe(document.body);
+      const rootEl = document.getElementById('root');
+      if (rootEl) resizeObserver.observe(rootEl);
+    }
+
+    const mutationObserver =
+      typeof MutationObserver !== 'undefined'
+        ? new MutationObserver(scheduleResize)
         : null;
 
-    if (resizeObserver && document.body) {
-      resizeObserver.observe(document.body);
+    if (mutationObserver) {
+      const rootEl = document.getElementById('root') ?? document.body;
+      if (rootEl) {
+        mutationObserver.observe(rootEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+      }
     }
 
     return () => {
       if (resizeRaf) window.cancelAnimationFrame(resizeRaf);
       resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       gsap.ticker.remove(onGsapTick);
       lenis.destroy();
       if (activeLenis === lenis) {
@@ -115,13 +143,20 @@ export function useLenisSmoothScroll(routeKey?: string) {
     };
   }, []);
 
-  // Re-measure scrollable document height whenever active section changes
+  // Re-measure scrollable document height whenever active section or view changes
   useEffect(() => {
     if (!activeLenis) return;
     const rafId = window.requestAnimationFrame(() => {
       activeLenis?.resize();
       ScrollTrigger.refresh();
     });
-    return () => window.cancelAnimationFrame(rafId);
+    const t1 = window.setTimeout(() => {
+      activeLenis?.resize();
+      ScrollTrigger.refresh();
+    }, 350);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+    };
   }, [routeKey]);
 }

@@ -218,3 +218,24 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
     </AnimatePresence>
   );
 };
+
+/**
+ * Horizontal silk-glide & kinetic skew-reveal animation on parent `.group:hover`.
+ * Pure compositor transforms with subtle motion blur handoff and zero layout shift.
+ */
+export const HoverRollText: React.FC<{
+  text: string;
+  className?: string;
+}> = ({ text, className = '' }) => {
+  return (
+    <span className={`fx-glide-wrap leading-[1.2] ${className}`}>
+      <span className="fx-glide-primary">{text}</span>
+      <span aria-hidden="true" className="fx-glide-incoming">
+        {text}
+      </span>
+    </span>
+  );
+};
+
+
+
