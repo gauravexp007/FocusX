@@ -549,28 +549,60 @@ export default function App() {
 
   const pendingTaskCount = tasks.filter((t) => t.status !== 'done').length;
 
-  // Full-height top-to-bottom optical liquid-glass displacement maps (C1-continuous, zero horizontal seam)
-  const liquidFullYHref =
-    'data:image/svg+xml,' +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="gy" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgb(128,128,128)"/><stop offset="16%" stop-color="rgb(128,74,128)"/><stop offset="36%" stop-color="rgb(128,104,128)"/><stop offset="50%" stop-color="rgb(128,128,128)"/><stop offset="64%" stop-color="rgb(128,152,128)"/><stop offset="84%" stop-color="rgb(128,182,128)"/><stop offset="100%" stop-color="rgb(128,128,128)"/></linearGradient></defs><rect width="100" height="100" fill="url(#gy)"/></svg>`
-    );
+  // Procedurally generated C2-smooth capsule Snell's-law optical displacement map (384x64)
+  // Produces full-height top-to-bottom convex magnification + curved sideways liquid bending with zero seams
+  const liquidLensMapHref = useMemo(() => {
+    if (typeof document === 'undefined') return '';
+    const W = 384;
+    const H = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
 
-  const liquidFullXHref =
-    'data:image/svg+xml,' +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="gx" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="rgb(196,128,128)"/><stop offset="18%" stop-color="rgb(154,128,128)"/><stop offset="50%" stop-color="rgb(128,128,128)"/><stop offset="82%" stop-color="rgb(102,128,128)"/><stop offset="100%" stop-color="rgb(60,128,128)"/></linearGradient><linearGradient id="ym" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="black"/><stop offset="10%" stop-color="white"/><stop offset="90%" stop-color="white"/><stop offset="100%" stop-color="black"/></linearGradient><mask id="m"><rect width="100" height="100" fill="url(#ym)"/></mask></defs><rect width="100" height="100" fill="rgb(128,128,128)"/><rect width="100" height="100" fill="url(#gx)" mask="url(#m)"/></svg>`
-    );
+    const img = ctx.createImageData(W, H);
+    const data = img.data;
 
-  const liquidFullMaskHref =
-    'data:image/svg+xml,' +
-    encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="bm" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="white" stop-opacity="0"/><stop offset="12%" stop-color="white" stop-opacity="1"/><stop offset="88%" stop-color="white" stop-opacity="1"/><stop offset="100%" stop-color="white" stop-opacity="0"/></linearGradient></defs><rect width="100" height="100" fill="url(#bm)"/></svg>`
-    );
+    for (let y = 0; y < H; y++) {
+      const v = y / (H - 1); // 0 (top) -> 1 (bottom)
+      const ny = v * 2 - 1; // -1 -> +1
+      const edgeV = 1 - ny * ny; // 0 at top & bottom rims, 1 at center
+      const vArch = Math.sin(v * Math.PI); // 0 -> 1 -> 0
+      const vScurve = Math.sin(ny * Math.PI); // 0 -> -1 -> 0 -> +1 -> 0
+
+      for (let x = 0; x < W; x++) {
+        const u = x / (W - 1);
+        const nx = u * 2 - 1;
+        const edgeU = 1 - Math.pow(Math.abs(nx), 4);
+
+        // Monotonic vertical lens (strong smooth optical zoom in center + curved rim compression, zero folding)
+        const dyRaw = -1.1 * ny * edgeV * (0.86 + 0.14 * edgeU);
+
+        // Full-height sideways liquid bending (curves vertical letterforms smoothly from top to bottom)
+        const bowWave = 0.56 * vScurve * (0.68 + 0.32 * Math.cos(u * Math.PI * 5));
+        const pillPinch = -0.44 * nx * (1 - nx * nx) * vArch;
+        const organicRipple = 0.14 * Math.sin(u * Math.PI * 6 + ny * 2.1) * edgeV;
+        const dxRaw = Math.tanh((bowWave + pillPinch + organicRipple) * (0.82 + 0.18 * edgeU));
+
+        const r = Math.max(0, Math.min(255, Math.round(128 + dxRaw * 127)));
+        const g = Math.max(0, Math.min(255, Math.round(128 + dyRaw * 127)));
+
+        const idx = (y * W + x) * 4;
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = 128;
+        data[idx + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL('image/png');
+  }, []);
 
   return (
     <MotionConfig reducedMotion="user">
-      {/* Global Full-Height Optical Liquid-Glass Refraction Filter (smooth top-to-bottom convex lens) */}
+      {/* Global Full-Height Optical Liquid-Glass Refraction Filter with Subtle Prismatic Edge Dispersion */}
       <svg
         aria-hidden="true"
         width="0"
@@ -587,66 +619,64 @@ export default function App() {
             filterUnits="objectBoundingBox"
             colorInterpolationFilters="sRGB"
           >
-            <feImage
-              href={liquidFullYHref}
-              x="0"
-              y="0"
-              width="100%"
-              height="100%"
-              preserveAspectRatio="none"
-              result="lensY"
-            />
-            <feImage
-              href={liquidFullXHref}
-              x="0"
-              y="0"
-              width="100%"
-              height="100%"
-              preserveAspectRatio="none"
-              result="lensX"
-            />
-            <feDisplacementMap
-              in="SourceGraphic"
-              in2="lensY"
-              scale="20"
-              xChannelSelector="R"
-              yChannelSelector="G"
-              result="bentY"
-            />
-            <feDisplacementMap
-              in="bentY"
-              in2="lensX"
-              scale="18"
-              xChannelSelector="R"
-              yChannelSelector="G"
-              result="bentLens"
-            />
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.008 0.018"
-              numOctaves="2"
-              seed="7"
-              result="rawWave"
-            />
-            <feImage
-              href={liquidFullMaskHref}
-              x="0"
-              y="0"
-              width="100%"
-              height="100%"
-              preserveAspectRatio="none"
-              result="fullMask"
-            />
-            <feFlood floodColor="rgb(128,128,128)" result="neutral" />
-            <feComposite in="rawWave" in2="fullMask" operator="in" result="maskedWave" />
-            <feComposite in="maskedWave" in2="neutral" operator="over" result="fullLiquidRipple" />
-            <feDisplacementMap
-              in="bentLens"
-              in2="fullLiquidRipple"
-              scale="8"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
+            {liquidLensMapHref && (
+              <>
+                <feImage
+                  href={liquidLensMapHref}
+                  x="0"
+                  y="0"
+                  width="100%"
+                  height="100%"
+                  preserveAspectRatio="none"
+                  result="lensMap"
+                />
+                {/* Slight chromatic index separation (R/G/B) for authentic curved liquid-glass prism edges */}
+                <feDisplacementMap
+                  in="SourceGraphic"
+                  in2="lensMap"
+                  scale="39"
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                  result="dispR"
+                />
+                <feDisplacementMap
+                  in="SourceGraphic"
+                  in2="lensMap"
+                  scale="42"
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                  result="dispG"
+                />
+                <feDisplacementMap
+                  in="SourceGraphic"
+                  in2="lensMap"
+                  scale="45"
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                  result="dispB"
+                />
+                <feColorMatrix
+                  in="dispR"
+                  type="matrix"
+                  values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0"
+                  result="onlyR"
+                />
+                <feColorMatrix
+                  in="dispG"
+                  type="matrix"
+                  values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0"
+                  result="onlyG"
+                />
+                <feColorMatrix
+                  in="dispB"
+                  type="matrix"
+                  values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0"
+                  result="onlyB"
+                />
+                <feBlend in="onlyR" in2="onlyG" mode="screen" result="rg" />
+                <feBlend in="rg" in2="onlyB" mode="screen" />
+              </>
+            )}
           </filter>
         </defs>
       </svg>
