@@ -549,28 +549,28 @@ export default function App() {
 
   const pendingTaskCount = tasks.filter((t) => t.status !== 'done').length;
 
-  // Optical lower-edge liquid-glass displacement maps (C1-continuous at bottom edge, zero blur)
-  const liquidLowerYHref =
+  // Full-height top-to-bottom optical liquid-glass displacement maps (C1-continuous, zero horizontal seam)
+  const liquidFullYHref =
     'data:image/svg+xml,' +
     encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="gy" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgb(128,128,128)"/><stop offset="44%" stop-color="rgb(128,128,128)"/><stop offset="66%" stop-color="rgb(128,166,128)"/><stop offset="82%" stop-color="rgb(128,252,128)"/><stop offset="93%" stop-color="rgb(128,204,128)"/><stop offset="100%" stop-color="rgb(128,128,128)"/></linearGradient></defs><rect width="100" height="100" fill="url(#gy)"/></svg>`
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="gy" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgb(128,128,128)"/><stop offset="16%" stop-color="rgb(128,74,128)"/><stop offset="36%" stop-color="rgb(128,104,128)"/><stop offset="50%" stop-color="rgb(128,128,128)"/><stop offset="64%" stop-color="rgb(128,152,128)"/><stop offset="84%" stop-color="rgb(128,182,128)"/><stop offset="100%" stop-color="rgb(128,128,128)"/></linearGradient></defs><rect width="100" height="100" fill="url(#gy)"/></svg>`
     );
 
-  const liquidLowerXHref =
+  const liquidFullXHref =
     'data:image/svg+xml,' +
     encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="gx" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="rgb(248,128,128)"/><stop offset="22%" stop-color="rgb(172,128,128)"/><stop offset="50%" stop-color="rgb(128,128,128)"/><stop offset="78%" stop-color="rgb(84,128,128)"/><stop offset="100%" stop-color="rgb(8,128,128)"/></linearGradient><linearGradient id="ym" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="black"/><stop offset="46%" stop-color="black"/><stop offset="72%" stop-color="rgb(185,185,185)"/><stop offset="84%" stop-color="white"/><stop offset="94%" stop-color="rgb(160,160,160)"/><stop offset="100%" stop-color="black"/></linearGradient><mask id="m"><rect width="100" height="100" fill="url(#ym)"/></mask></defs><rect width="100" height="100" fill="rgb(128,128,128)"/><rect width="100" height="100" fill="url(#gx)" mask="url(#m)"/></svg>`
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="gx" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="rgb(196,128,128)"/><stop offset="18%" stop-color="rgb(154,128,128)"/><stop offset="50%" stop-color="rgb(128,128,128)"/><stop offset="82%" stop-color="rgb(102,128,128)"/><stop offset="100%" stop-color="rgb(60,128,128)"/></linearGradient><linearGradient id="ym" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="black"/><stop offset="10%" stop-color="white"/><stop offset="90%" stop-color="white"/><stop offset="100%" stop-color="black"/></linearGradient><mask id="m"><rect width="100" height="100" fill="url(#ym)"/></mask></defs><rect width="100" height="100" fill="rgb(128,128,128)"/><rect width="100" height="100" fill="url(#gx)" mask="url(#m)"/></svg>`
     );
 
-  const liquidLowerBandMaskHref =
+  const liquidFullMaskHref =
     'data:image/svg+xml,' +
     encodeURIComponent(
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="bm" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="white" stop-opacity="0"/><stop offset="48%" stop-color="white" stop-opacity="0"/><stop offset="74%" stop-color="white" stop-opacity="0.72"/><stop offset="85%" stop-color="white" stop-opacity="1"/><stop offset="94%" stop-color="white" stop-opacity="0.62"/><stop offset="100%" stop-color="white" stop-opacity="0"/></linearGradient></defs><rect width="100" height="100" fill="url(#bm)"/></svg>`
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none"><defs><linearGradient id="bm" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="white" stop-opacity="0"/><stop offset="12%" stop-color="white" stop-opacity="1"/><stop offset="88%" stop-color="white" stop-opacity="1"/><stop offset="100%" stop-color="white" stop-opacity="0"/></linearGradient></defs><rect width="100" height="100" fill="url(#bm)"/></svg>`
     );
 
   return (
     <MotionConfig reducedMotion="user">
-      {/* Global Optical Liquid-Glass Refraction Filter (smooth bend from the lower edge, zero blur) */}
+      {/* Global Full-Height Optical Liquid-Glass Refraction Filter (smooth top-to-bottom convex lens) */}
       <svg
         aria-hidden="true"
         width="0"
@@ -588,7 +588,7 @@ export default function App() {
             colorInterpolationFilters="sRGB"
           >
             <feImage
-              href={liquidLowerYHref}
+              href={liquidFullYHref}
               x="0"
               y="0"
               width="100%"
@@ -597,7 +597,7 @@ export default function App() {
               result="lensY"
             />
             <feImage
-              href={liquidLowerXHref}
+              href={liquidFullXHref}
               x="0"
               y="0"
               width="100%"
@@ -608,7 +608,7 @@ export default function App() {
             <feDisplacementMap
               in="SourceGraphic"
               in2="lensY"
-              scale="40"
+              scale="20"
               xChannelSelector="R"
               yChannelSelector="G"
               result="bentY"
@@ -616,34 +616,34 @@ export default function App() {
             <feDisplacementMap
               in="bentY"
               in2="lensX"
-              scale="30"
+              scale="18"
               xChannelSelector="R"
               yChannelSelector="G"
               result="bentLens"
             />
             <feTurbulence
               type="fractalNoise"
-              baseFrequency="0.011 0.032"
+              baseFrequency="0.008 0.018"
               numOctaves="2"
               seed="7"
               result="rawWave"
             />
             <feImage
-              href={liquidLowerBandMaskHref}
+              href={liquidFullMaskHref}
               x="0"
               y="0"
               width="100%"
               height="100%"
               preserveAspectRatio="none"
-              result="bandMask"
+              result="fullMask"
             />
             <feFlood floodColor="rgb(128,128,128)" result="neutral" />
-            <feComposite in="rawWave" in2="bandMask" operator="in" result="maskedWave" />
-            <feComposite in="maskedWave" in2="neutral" operator="over" result="lowerLiquidRipple" />
+            <feComposite in="rawWave" in2="fullMask" operator="in" result="maskedWave" />
+            <feComposite in="maskedWave" in2="neutral" operator="over" result="fullLiquidRipple" />
             <feDisplacementMap
               in="bentLens"
-              in2="lowerLiquidRipple"
-              scale="14"
+              in2="fullLiquidRipple"
+              scale="8"
               xChannelSelector="R"
               yChannelSelector="G"
             />
