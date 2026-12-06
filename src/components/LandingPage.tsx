@@ -842,29 +842,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
         disintegratePulse={disintegratePulse}
       />
 
-      {/* Floating Full-Height Optical Liquid Glass + Uniform Frost Capsule Navbar */}
+      {/* Floating Uniform Frosted-Glass Capsule Navbar */}
       <header
-        className={`fixed top-3 left-3 right-3 sm:left-6 sm:right-6 z-40 h-[62px] max-w-[1160px] mx-auto rounded-full fx-liquid-glass-frame ${
+        className={`fixed top-3 left-3 right-3 sm:left-6 sm:right-6 z-40 h-[62px] max-w-[1160px] mx-auto rounded-full overflow-hidden fx-liquid-glass-frame ${
           introSettled ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
-        {/* Backdrop Layer 1: Full-height top-to-bottom SVG optical liquid refraction (placed under frost so edges never cut inside navbar) */}
-        <div
-          aria-hidden="true"
-          style={{
-            WebkitBackdropFilter: 'url(#fx-liquid-refraction)',
-            backdropFilter: 'url(#fx-liquid-refraction)',
-          }}
-          className="absolute inset-0 rounded-full pointer-events-none"
-        />
-
-        {/* Backdrop Layer 2: Universal cross-browser uniform top-to-bottom frosted glass */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 rounded-full fx-liquid-frost pointer-events-none"
-        />
-
-        {/* Layer 3: Clipped specular glass highlight & subtle sheen sweep */}
+        {/* Subtle gliding sheen clipped cleanly inside the capsule */}
         <div
           aria-hidden="true"
           className="absolute inset-0 rounded-full overflow-hidden fx-liquid-sheen-layer pointer-events-none"
