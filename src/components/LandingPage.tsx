@@ -842,8 +842,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
         disintegratePulse={disintegratePulse}
       />
 
-      {/* Floating Uniform Frosted-Glass Capsule Navbar */}
+      {/* Floating Glassy Liquid Capsule Navbar (single-pass smooth bending + light frost, zero edge seams) */}
       <header
+        style={
+          typeof navigator !== 'undefined' &&
+          /Chrome|Chromium|Edg|OPR|Brave/i.test(navigator.userAgent) &&
+          !/Firefox/i.test(navigator.userAgent)
+            ? {
+                WebkitBackdropFilter:
+                  'url(#fx-liquid-refraction) blur(3.5px) saturate(210%) brightness(1.06) contrast(1.04)',
+                backdropFilter:
+                  'url(#fx-liquid-refraction) blur(3.5px) saturate(210%) brightness(1.06) contrast(1.04)',
+              }
+            : undefined
+        }
         className={`fixed top-3 left-3 right-3 sm:left-6 sm:right-6 z-40 h-[62px] max-w-[1160px] mx-auto rounded-full overflow-hidden fx-liquid-glass-frame ${
           introSettled ? 'pointer-events-auto' : 'pointer-events-none'
         }`}

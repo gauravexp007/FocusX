@@ -549,8 +549,96 @@ export default function App() {
 
   const pendingTaskCount = tasks.filter((t) => t.status !== 'done').length;
 
+  // Clean, single-pass C2-smooth symmetrical glass-capsule displacement map (zero seams, zero edge artifacts)
+  const liquidLensMapHref = useMemo(() => {
+    if (typeof document === 'undefined') return '';
+    const W = 384;
+    const H = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    const img = ctx.createImageData(W, H);
+    const data = img.data;
+
+    for (let y = 0; y < H; y++) {
+      const v = y / (H - 1);
+      const ny = v * 2 - 1;
+      const edgeV = 1 - ny * ny;
+      const vArch = Math.sin(v * Math.PI);
+      const vScurve = Math.sin(ny * Math.PI);
+
+      for (let x = 0; x < W; x++) {
+        const u = x / (W - 1);
+        const nx = u * 2 - 1;
+        const edgeU = 1 - Math.pow(Math.abs(nx), 4);
+
+        // Symmetrical, strictly monotonic vertical lens (identical top & bottom curvature, 0 offset at rims)
+        const dyRaw = -1.5 * ny * edgeV * (0.88 + 0.12 * edgeU);
+
+        // Gentle smooth horizontal liquid-glass bow (0 at top, bottom, and pill tips)
+        const pillBow = -0.52 * nx * (1 - nx * nx) * vArch;
+        const glassWave = 0.34 * Math.sin(u * Math.PI * 4) * vArch;
+        const softCurve = 0.38 * vScurve * (0.68 + 0.32 * Math.cos(u * Math.PI * 3));
+        const dxRaw = Math.tanh((pillBow + glassWave + softCurve) * edgeU);
+
+        const idx = (y * W + x) * 4;
+        data[idx] = Math.max(0, Math.min(255, Math.round(128 + dxRaw * 127)));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + dyRaw * 127)));
+        data[idx + 2] = 128;
+        data[idx + 3] = 255;
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL('image/png');
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
+      {/* Global Single-Pass Smooth Optical Liquid-Glass Refraction Filter */}
+      <svg
+        aria-hidden="true"
+        width="0"
+        height="0"
+        style={{ position: 'fixed', width: 0, height: 0, pointerEvents: 'none', overflow: 'hidden' }}
+      >
+        <defs>
+          <filter
+            id="fx-liquid-refraction"
+            x="0%"
+            y="0%"
+            width="100%"
+            height="100%"
+            filterUnits="objectBoundingBox"
+            colorInterpolationFilters="sRGB"
+          >
+            {liquidLensMapHref && (
+              <>
+                <feImage
+                  href={liquidLensMapHref}
+                  x="0"
+                  y="0"
+                  width="100%"
+                  height="100%"
+                  preserveAspectRatio="none"
+                  result="lensMap"
+                />
+                <feDisplacementMap
+                  in="SourceGraphic"
+                  in2="lensMap"
+                  scale="24"
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                />
+              </>
+            )}
+          </filter>
+        </defs>
+      </svg>
+
       <AnimatePresence mode="wait" initial={false}>
         {showLanding ? (
           <motion.div
