@@ -631,8 +631,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
 
   // Gentle scroll fade only after scrolling well past the hero (never shifts FocusX up behind navbar)
   const heroScrollOpacity = useTransform(smoothPageProgress, [0, 0.16], [1, 0.45]);
-  // Keep bottom scroll-progress line hidden at top of page so no sliver peeks at the rounded corner
-  const progressBarOpacity = useTransform(smoothPageProgress, [0, 0.012, 0.03], [0, 0, 1]);
+  // Liquid level inside the navbar "X" glyph (rises smoothly from bottom meniscus to 100% full on scroll)
+  const xLiquidY = useTransform(smoothPageProgress, [0, 1], [19.4, 2.2]);
 
   // Dynamic scroll-driven trajectories for the colorful background gradient spots on white
   const spotAX = useTransform(smoothPageProgress, [0, 0.35, 0.7, 1], ['0vw', '34vw', '14vw', '46vw']);
@@ -871,22 +871,117 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
         />
 
         <div className="fx-liquid-nav-content relative z-10 h-full px-4 sm:px-7 flex items-center justify-between gap-8">
-          {/* Zone 1: Interactive hover-wave wordmark */}
+          {/* Zone 1: Interactive hover-wave wordmark with liquid scroll-filling "X" */}
           <button
             type="button"
             onClick={() => lenisScrollTo(0, { duration: 0.9 })}
-            className="group fx-lemon text-lg font-bold tracking-wide text-[#141218] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948] rounded-md inline-flex items-baseline"
+            aria-label="FocusX — back to top"
+            className="group fx-lemon text-[19px] font-bold tracking-wide text-[#141218] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948] rounded-md inline-flex items-baseline"
           >
-            {BRAND_LETTERS.map((ch, idx) => (
-              <motion.span
-                key={`nav-${ch}-${idx}`}
-                whileHover={{ y: -3, rotate: idx % 2 === 0 ? -6 : 6 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 18 }}
-                className={`inline-block ${ch === 'X' ? 'text-[#006948]' : ''}`}
-              >
-                {ch}
-              </motion.span>
-            ))}
+            {BRAND_LETTERS.map((ch, idx) =>
+              ch === 'X' ? (
+                <motion.span
+                  key={`nav-${ch}-${idx}`}
+                  whileHover={{ y: -3, rotate: 6 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                  className="inline-flex items-baseline align-baseline ml-[0.02em]"
+                >
+                  <svg
+                    viewBox="0 0 22 24"
+                    className="inline-block w-[0.92em] h-[1.08em] translate-y-[0.14em] overflow-visible"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <clipPath id="fx-nav-x-liquid-clip">
+                        <text
+                          x="11"
+                          y="21"
+                          textAnchor="middle"
+                          fontSize="22"
+                          fontWeight="700"
+                          style={{ fontFamily: 'var(--font-lemon), "LEMON MILK", "Lexend", sans-serif' }}
+                        >
+                          X
+                        </text>
+                      </clipPath>
+                      <linearGradient id="fx-nav-x-liquid-front" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#14B8A6" />
+                        <stop offset="48%" stopColor="#059669" />
+                        <stop offset="100%" stopColor="#006948" />
+                      </linearGradient>
+                      <linearGradient id="fx-nav-x-liquid-back" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#5EEAD4" stopOpacity="0.72" />
+                        <stop offset="60%" stopColor="#34D399" stopOpacity="0.62" />
+                        <stop offset="100%" stopColor="#F472B6" stopOpacity="0.48" />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Empty translucent emerald glass vessel of "X" */}
+                    <text
+                      x="11"
+                      y="21"
+                      textAnchor="middle"
+                      fontSize="22"
+                      fontWeight="700"
+                      fill="rgba(0, 105, 72, 0.13)"
+                      stroke="rgba(0, 105, 72, 0.45)"
+                      strokeWidth="0.95"
+                      style={{ fontFamily: 'var(--font-lemon), "LEMON MILK", "Lexend", sans-serif' }}
+                    >
+                      X
+                    </text>
+
+                    {/* Clipped animated liquid wave rising smoothly with scroll progress */}
+                    <g clipPath="url(#fx-nav-x-liquid-clip)">
+                      <motion.g style={{ y: xLiquidY }}>
+                        <path
+                          className="fx-x-wave-back"
+                          fill="url(#fx-nav-x-liquid-back)"
+                          d="M0,2.2 Q5.5,4.2 11,2.2 T22,2.2 T33,2.2 T44,2.2 T55,2.2 T66,2.2 L66,28 L0,28 Z"
+                        />
+                        <path
+                          className="fx-x-wave-front"
+                          fill="url(#fx-nav-x-liquid-front)"
+                          d="M0,1.4 Q5.5,-0.9 11,1.4 T22,1.4 T33,1.4 T44,1.4 T55,1.4 T66,1.4 L66,28 L0,28 Z"
+                        />
+                        <path
+                          className="fx-x-wave-front"
+                          fill="none"
+                          stroke="rgba(255, 255, 255, 0.72)"
+                          strokeWidth="0.75"
+                          d="M0,1.4 Q5.5,-0.9 11,1.4 T22,1.4 T33,1.4 T44,1.4 T55,1.4 T66,1.4"
+                        />
+                      </motion.g>
+                    </g>
+
+                    {/* Crisp hairline contour so "X" edges stay razor-sharp while filling */}
+                    <text
+                      x="11"
+                      y="21"
+                      textAnchor="middle"
+                      fontSize="22"
+                      fontWeight="700"
+                      fill="none"
+                      stroke="rgba(0, 105, 72, 0.3)"
+                      strokeWidth="0.55"
+                      style={{ fontFamily: 'var(--font-lemon), "LEMON MILK", "Lexend", sans-serif' }}
+                    >
+                      X
+                    </text>
+                  </svg>
+                  <span className="sr-only">X</span>
+                </motion.span>
+              ) : (
+                <motion.span
+                  key={`nav-${ch}-${idx}`}
+                  whileHover={{ y: -3, rotate: idx % 2 === 0 ? -6 : 6 }}
+                  transition={{ type: 'spring', stiffness: 420, damping: 18 }}
+                  className="inline-block"
+                >
+                  {ch}
+                </motion.span>
+              )
+            )}
           </button>
 
           {/* Zone 2: Clean single-line text links with kinetic hover roll */}
@@ -941,17 +1036,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onEnterWorkspace }) =>
             <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
           </button>
         </div>
-
-        {/* Continuous Scroll-Linked Progress Loader Bar (inset inside rounded pill & hidden at scroll top) */}
-        <motion.div
-          aria-hidden="true"
-          style={{
-            scaleX: smoothPageProgress,
-            opacity: progressBarOpacity,
-            transformOrigin: 'left',
-          }}
-          className="absolute bottom-[1px] left-8 right-8 z-20 h-[2px] rounded-full bg-gradient-to-r from-[#006948] via-[#14B8A6] to-[#EC4899] will-change-transform pointer-events-none"
-        />
       </header>
 
       {/* Interactive Right-Edge Chapter Scroll Rail (Desktop, after intro settles) */}

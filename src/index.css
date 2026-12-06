@@ -920,8 +920,39 @@ h4 {
   filter: blur(0px);
 }
 
+/* Liquid Wave Loop Inside FocusX Navbar "X" Scroll Progress Glyph */
+@keyframes fx-x-wave-front {
+  0% {
+    transform: translateX(0px);
+  }
+  100% {
+    transform: translateX(-22px);
+  }
+}
+
+@keyframes fx-x-wave-back {
+  0% {
+    transform: translateX(-22px);
+  }
+  100% {
+    transform: translateX(0px);
+  }
+}
+
+.fx-x-wave-front {
+  will-change: transform;
+  animation: fx-x-wave-front 2.1s linear infinite;
+}
+
+.fx-x-wave-back {
+  will-change: transform;
+  animation: fx-x-wave-back 2.9s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .fx-liquid-sheen-layer::after {
+  .fx-liquid-sheen-layer::after,
+  .fx-x-wave-front,
+  .fx-x-wave-back {
     animation: none !important;
   }
   .fx-glide-primary,
