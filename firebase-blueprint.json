@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private FocusX student account profile and study preferences stored per authenticated user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified email address of the signed-in user (private PII)."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Student display name shown across FocusX."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Profile avatar URL from Google Sign-In or empty string."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Student handle."
+        },
+        "major": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Academic major or program."
+        },
+        "institution": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "School or university name."
+        },
+        "dailyGoalHours": {
+          "type": "number",
+          "description": "Target daily study hours (1 to 16)."
+        },
+        "defaultFocusMinutes": {
+          "type": "number",
+          "description": "Default Pomodoro focus duration in minutes (5 to 120)."
+        },
+        "defaultBreakMinutes": {
+          "type": "number",
+          "description": "Default break duration in minutes (1 to 60)."
+        },
+        "readingGoalBooks": {
+          "type": "number",
+          "description": "Annual reading goal in number of books (1 to 200)."
+        },
+        "autoSyncOcr": {
+          "type": "boolean",
+          "description": "Whether handwriting studio drafts auto-save."
+        },
+        "weeklyDigest": {
+          "type": "boolean",
+          "description": "Whether weekly study summaries are enabled."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "photoURL",
+        "handle",
+        "major",
+        "institution",
+        "dailyGoalHours",
+        "defaultFocusMinutes",
+        "defaultBreakMinutes",
+        "readingGoalBooks",
+        "autoSyncOcr",
+        "weeklyDigest",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AcademicTask": {
+      "title": "AcademicTask",
+      "description": "A study task owned by a FocusX user inside their private tasks subcollection.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this task."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Task title."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Course or subject tag."
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Scheduled date/time label."
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["high", "medium", "low"],
+          "description": "Task urgency level."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["todo", "in-progress", "done"],
+          "description": "Current task completion state."
+        },
+        "estimatedBlocks": {
+          "type": "number",
+          "description": "Estimated focus blocks (1 to 20)."
+        },
+        "completedBlocks": {
+          "type": "number",
+          "description": "Completed focus blocks (0 to 25)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the task was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the task was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subject",
+        "dueDate",
+        "priority",
+        "status",
+        "estimatedBlocks",
+        "completedBlocks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FocusSessionLog": {
+      "title": "FocusSessionLog",
+      "description": "Immutable record of a completed FocusX Pomodoro or deep-work session.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who completed this focus session."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Subject studied during the focus session."
+        },
+        "durationMinutes": {
+          "type": "number",
+          "description": "Duration of the completed focus session in minutes (1 to 240)."
+        },
+        "completedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Human-readable completion timestamp label."
+        },
+        "dayShort": {
+          "type": "string",
+          "enum": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+          "description": "Short day-of-week label for weekly analytics."
+        },
+        "taskTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional linked task title or empty string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the session log was recorded."
+        }
+      },
+      "required": [
+        "ownerId",
+        "subject",
+        "durationMinutes",
+        "completedAt",
+        "dayShort",
+        "taskTitle",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account document containing profile identity, PII email, and study preferences. Strictly owner-only."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/AcademicTask" },
+      "description": "User's private academic tasks subcollection gated on parent /users/{userId} existence."
+    },
+    "/users/{userId}/focusLogs/{logId}": {
+      "schema": { "$ref": "#/entities/FocusSessionLog" },
+      "description": "User's private immutable focus session logs subcollection gated on parent /users/{userId} existence."
+    }
+  }
+}

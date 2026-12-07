@@ -23,6 +23,9 @@ interface TopBarProps {
   activeSection: SectionId;
   timerRunning: boolean;
   timerFormatted: string;
+  userPhotoURL?: string | null;
+  isAuthenticated?: boolean;
+  onOpenAuthModal?: (mode?: 'login' | 'signup') => void;
 }
 
 const SECTION_TITLES: Record<SectionId, string> = {
@@ -55,6 +58,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeSection,
   timerRunning,
   timerFormatted,
+  userPhotoURL,
+  isAuthenticated,
+  onOpenAuthModal,
 }) => {
   return (
     <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu fx-workspace-glass transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
@@ -218,15 +224,35 @@ export const TopBar: React.FC<TopBarProps> = ({
             </span>
           </motion.button>
 
+          {!isAuthenticated && onOpenAuthModal && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              onClick={() => onOpenAuthModal('login')}
+              className="hidden sm:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold bg-white/85 hover:bg-white dark:bg-[#25202D] dark:hover:bg-[#2F2839] border border-[#EAE0E5] dark:border-[#342D3E] text-[#1F1A1E] dark:text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Sign In
+            </motion.button>
+          )}
+
           <motion.button
             type="button"
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
             onClick={onOpenProfile}
             aria-label="Open profile and preferences"
-            className="rounded-full ring-2 ring-transparent hover:ring-[#F56498]/50 transition-all cursor-pointer shrink-0"
+            className="rounded-full ring-2 ring-transparent hover:ring-[#F56498]/50 transition-all cursor-pointer shrink-0 overflow-hidden"
           >
-            <ScholarAvatar name={studentName} size="md" tone="rose" />
+            {userPhotoURL ? (
+              <img
+                src={userPhotoURL}
+                alt={studentName}
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-full object-cover"
+              />
+            ) : (
+              <ScholarAvatar name={studentName} size="md" tone="rose" />
+            )}
           </motion.button>
         </div>
       </div>

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Moon, RotateCcw, Save, Sun } from 'lucide-react';
+import { Cloud, LogIn, LogOut, MailCheck, Moon, RotateCcw, Save, Sun } from 'lucide-react';
 import { UserPreferences } from '../types';
 import { ScholarAvatar } from './BookCoverArt';
 import { FLOW_SPRING, flowItem, staggerContainer } from './MotionPrimitives';
@@ -8,6 +8,7 @@ import { FLOW_SPRING, flowItem, staggerContainer } from './MotionPrimitives';
 interface ProfileSectionProps {
   preferences: UserPreferences;
   onUpdatePreferences: (patch: Partial<UserPreferences>) => void;
+  onSavePreferences?: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
   totalNotes: number;
@@ -16,11 +17,21 @@ interface ProfileSectionProps {
   totalPulse: number;
   onResetAllData: () => void;
   onNotify: (msg: string) => void;
+  firebaseUser?: {
+    displayName: string | null;
+    email: string | null;
+    photoURL: string | null;
+    emailVerified: boolean;
+  } | null;
+  onOpenAuthModal?: (mode?: 'login' | 'signup') => void;
+  onSignOut?: () => void;
+  onResendVerification?: () => void;
 }
 
 export const ProfileSection: React.FC<ProfileSectionProps> = ({
   preferences,
   onUpdatePreferences,
+  onSavePreferences,
   isDark,
   onToggleTheme,
   totalNotes,
@@ -29,6 +40,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   totalPulse,
   onResetAllData,
   onNotify,
+  firebaseUser,
+  onOpenAuthModal,
+  onSignOut,
+  onResendVerification,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -46,7 +61,16 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
           <div className="flex items-center gap-5">
-            <ScholarAvatar name={preferences.studentName} size="lg" tone="rose" />
+            {firebaseUser?.photoURL ? (
+              <img
+                src={firebaseUser.photoURL}
+                alt={preferences.studentName}
+                referrerPolicy="no-referrer"
+                className="w-16 h-16 rounded-2xl object-cover shadow-sm border border-[#EAE0E5] dark:border-[#342D3E]"
+              />
+            ) : (
+              <ScholarAvatar name={preferences.studentName} size="lg" tone="rose" />
+            )}
             <div>
               <h1 className="fx-lemon text-2xl sm:text-3xl font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
                 {preferences.studentName}
@@ -94,6 +118,85 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">{stat.label}</div>
             </motion.div>
           ))}
+        </div>
+      </motion.section>
+
+      {/* FocusX Firebase Account & Cloud Sync */}
+      <motion.section
+        variants={flowItem}
+        className="fx-card rounded-2xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="flex items-start gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] dark:bg-[#0D3326] text-[#006948] dark:text-[#6EE7B7] flex items-center justify-center shrink-0">
+            <Cloud className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+              FocusX Cloud Account
+            </h2>
+            {firebaseUser ? (
+              <div className="text-xs text-[#574146] dark:text-[#B5A8B2] mt-0.5 space-y-1">
+                <p>
+                  Signed in as{' '}
+                  <span className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                    {firebaseUser.email || firebaseUser.displayName}
+                  </span>
+                </p>
+                {!firebaseUser.emailVerified ? (
+                  <p className="text-[#B45309] dark:text-[#FBBF24]">
+                    Please verify your email to enable Firestore cloud sync.{' '}
+                    {onResendVerification && (
+                      <button
+                        type="button"
+                        onClick={onResendVerification}
+                        className="inline-flex items-center gap-1 font-semibold underline cursor-pointer ml-1"
+                      >
+                        <MailCheck className="w-3.5 h-3.5" />
+                        Resend verification email
+                      </button>
+                    )}
+                  </p>
+                ) : (
+                  <p className="text-[#006948] dark:text-[#6EE7B7] font-medium">
+                    Profile, tasks, and focus sessions sync with your Firebase account.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-[#574146] dark:text-[#B5A8B2] mt-0.5">
+                Sign in with Google or Email to back up your FocusX workspace to the cloud.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {firebaseUser ? (
+            onSignOut && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={onSignOut}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#F3E7EE] hover:bg-[#E7D5E0] dark:bg-[#26212E] dark:hover:bg-[#322B3D] text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Sign Out
+              </motion.button>
+            )
+          ) : (
+            onOpenAuthModal && (
+              <motion.button
+                type="button"
+                whileHover={{ y: -1 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => onOpenAuthModal('login')}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold bg-[#141218] hover:bg-[#006948] dark:bg-[#006948] dark:hover:bg-[#059669] text-white cursor-pointer transition-colors"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Log In / Sign Up
+              </motion.button>
+            )
+          )}
         </div>
       </motion.section>
 
@@ -256,11 +359,17 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           type="button"
           whileHover={{ y: -1 }}
           whileTap={{ scale: 0.96 }}
-          onClick={() => onNotify('FocusX academic profile & study targets saved.')}
+          onClick={() => {
+            if (onSavePreferences) {
+              onSavePreferences();
+            } else {
+              onNotify('FocusX academic profile & study targets saved.');
+            }
+          }}
           className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-semibold bg-[#006948] hover:bg-[#00573B] text-white dark:bg-[#58CD9B] dark:text-[#072116] cursor-pointer shadow-xs"
         >
           <Save className="w-4 h-4" />
-          Save Preferences
+          {firebaseUser?.emailVerified ? 'Save & Sync to Cloud' : 'Save Preferences'}
         </motion.button>
       </motion.div>
     </motion.div>

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { CheckCircle2 } from 'lucide-react';
 import {
@@ -54,6 +54,19 @@ import { HandwritingStudioSection } from './components/HandwritingStudioSection'
 import { BrainGamesSection } from './components/BrainGamesSection';
 import { ProfileSection } from './components/ProfileSection';
 import { LandingPage } from './components/LandingPage';
+import { AuthModal } from './components/AuthModal';
+import { useFirebaseAuth } from './contexts/FirebaseAuthContext';
+import {
+  createCloudFocusLog,
+  createCloudTask,
+  deleteCloudTask,
+  ensureAndLoadUserProfile,
+  loadCloudFocusLogs,
+  loadCloudTasks,
+  saveUserProfileToCloud,
+  updateCloudTaskBlocks,
+  updateCloudTaskStatus,
+} from './utils/firebaseSync';
 
 function usePersistentState<T>(key: string, initialValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [state, setState] = useState<T>(() => {
@@ -83,15 +96,21 @@ function formatShortClock(sec: number): string {
 }
 
 export default function App() {
+  const { user, authReady, signOutAccount, resendVerificationEmail } = useFirebaseAuth();
   const [showLanding, setShowLanding] = useState<boolean>(true);
   const [activeSection, setActiveSection] = useState<SectionId>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [streakModalOpen, setStreakModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
+  const [pendingTargetSection, setPendingTargetSection] = useState<SectionId | null>(null);
+  const [guestUnlocked, setGuestUnlocked] = useState(false);
   const [pendingSharedNote, setPendingSharedNote] = useState<StudyNote | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [isDark, setIsDark] = usePersistentState<boolean>('focusx_theme_dark', false);
+  const syncedUidRef = useRef<string | null>(null);
 
   // Persisted FocusX Workspace State
   const [preferences, setPreferences] = usePersistentState<UserPreferences>('focusx_prefs', INITIAL_PREFERENCES);
@@ -204,6 +223,54 @@ export default function App() {
     ambientAudio.setVolume(vol);
   }, []);
 
+  // Hydrate Firebase Firestore data once per verified user session
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      syncedUidRef.current = null;
+      return;
+    }
+
+    if (user.displayName && preferences.studentName === INITIAL_PREFERENCES.studentName) {
+      setPreferences((prev) => ({
+        ...prev,
+        studentName: user.displayName || prev.studentName,
+      }));
+    }
+
+    if (!user.emailVerified) return;
+    if (syncedUidRef.current === user.uid) return;
+    syncedUidRef.current = user.uid;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const [cloudProfile, cloudTasks, cloudLogs] = await Promise.all([
+          ensureAndLoadUserProfile(user, preferences),
+          loadCloudTasks(user.uid),
+          loadCloudFocusLogs(user.uid),
+        ]);
+        if (cancelled) return;
+        if (cloudProfile) {
+          setPreferences((prev) => ({ ...prev, ...cloudProfile }));
+        }
+        if (cloudTasks.length > 0) {
+          setTasks(cloudTasks);
+        }
+        if (cloudLogs.length > 0) {
+          setFocusLogs(cloudLogs);
+        }
+      } catch (err) {
+        console.error('Firebase sync error:', err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, user]);
+
   const recordFocusBlock = useCallback(
     (minutesLogged: number) => {
       const mins = Math.max(5, Math.round(minutesLogged));
@@ -219,18 +286,22 @@ export default function App() {
       };
       setFocusLogs((prev) => [newLog, ...prev]);
 
+      if (user && user.emailVerified) {
+        void createCloudFocusLog(user.uid, newLog).catch(() => {});
+      }
+
       if (linkedTask) {
+        const nextBlocks = Math.min(linkedTask.estimatedBlocks + 2, linkedTask.completedBlocks + 1);
         setTasks((prev) =>
-          prev.map((t) =>
-            t.id === linkedTask.id
-              ? { ...t, completedBlocks: Math.min(t.estimatedBlocks + 2, t.completedBlocks + 1) }
-              : t
-          )
+          prev.map((t) => (t.id === linkedTask.id ? { ...t, completedBlocks: nextBlocks } : t))
         );
+        if (user && user.emailVerified) {
+          void updateCloudTaskBlocks(user.uid, linkedTask.id, nextBlocks).catch(() => {});
+        }
       }
       showToast(`Logged ${mins} min focus session in ${timerSubject}.`);
     },
-    [linkedTaskId, setFocusLogs, setTasks, showToast, tasks, timerSubject]
+    [linkedTaskId, setFocusLogs, setTasks, showToast, tasks, timerSubject, user]
   );
 
   useEffect(() => {
@@ -295,11 +366,45 @@ export default function App() {
   // Global Lenis silky inertial smooth-scroll (auto-resizes when view or active section changes)
   useLenisSmoothScroll(showLanding ? 'landing' : activeSection);
 
-  const handleEnterWorkspace = useCallback((targetSection: SectionId = 'overview') => {
-    setActiveSection(targetSection);
+  const handleEnterWorkspace = useCallback(
+    (targetSection: SectionId = 'overview') => {
+      if (!user && !guestUnlocked) {
+        setPendingTargetSection(targetSection);
+        setAuthModalMode('login');
+        setAuthModalOpen(true);
+        return;
+      }
+      setActiveSection(targetSection);
+      setShowLanding(false);
+      lenisScrollTo(0, { immediate: true });
+    },
+    [user, guestUnlocked]
+  );
+
+  const handleOpenAuthModal = useCallback((mode: 'login' | 'signup' = 'login') => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  }, []);
+
+  const handleAuthModalSuccess = useCallback(() => {
+    const dest = pendingTargetSection ?? activeSection ?? 'overview';
+    setAuthModalOpen(false);
+    setPendingTargetSection(null);
+    setActiveSection(dest);
     setShowLanding(false);
     lenisScrollTo(0, { immediate: true });
-  }, []);
+    showToast('Welcome to FocusX! Signed in to your Firebase account.');
+  }, [activeSection, pendingTargetSection, showToast]);
+
+  const handleContinueAsGuest = useCallback(() => {
+    const dest = pendingTargetSection ?? 'overview';
+    setGuestUnlocked(true);
+    setAuthModalOpen(false);
+    setPendingTargetSection(null);
+    setActiveSection(dest);
+    setShowLanding(false);
+    lenisScrollTo(0, { immediate: true });
+  }, [pendingTargetSection]);
 
   const handleOpenLanding = useCallback(() => {
     setShowLanding(true);
@@ -356,26 +461,68 @@ export default function App() {
   };
 
   const handleToggleTask = (id: string) => {
+    const existing = tasks.find((t) => t.id === id);
+    const nextStatus: TaskStatus = existing?.status === 'done' ? 'todo' : 'done';
     setTasks((prev) =>
-      prev.map((t) =>
-        t.id === id ? { ...t, status: t.status === 'done' ? 'todo' : 'done' } : t
-      )
+      prev.map((t) => (t.id === id ? { ...t, status: nextStatus } : t))
     );
+    if (user && user.emailVerified) {
+      void updateCloudTaskStatus(user.uid, id, nextStatus).catch(() => {});
+    }
   };
 
   const handleUpdateTaskStatus = (id: string, status: TaskStatus) => {
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));
+    if (user && user.emailVerified) {
+      void updateCloudTaskStatus(user.uid, id, status).catch(() => {});
+    }
   };
 
   const handleAddTask = (newTask: Omit<AcademicTask, 'id'>) => {
-    setTasks((prev) => [{ ...newTask, id: `task-${Date.now()}` }, ...prev]);
+    const created: AcademicTask = { ...newTask, id: `task-${Date.now()}` };
+    setTasks((prev) => [created, ...prev]);
+    if (user && user.emailVerified) {
+      void createCloudTask(user.uid, created).catch(() => {});
+    }
     showToast(`Added "${newTask.title}" to your task list.`);
   };
 
   const handleDeleteTask = (id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
+    if (user && user.emailVerified) {
+      void deleteCloudTask(user.uid, id).catch(() => {});
+    }
     showToast('Task removed.');
   };
+
+  const handleSavePreferences = useCallback(async () => {
+    if (user && user.emailVerified) {
+      try {
+        await saveUserProfileToCloud(user, preferences);
+        showToast('Saved and synced your FocusX profile to Firebase Cloud.');
+        return;
+      } catch {
+        showToast('Saved locally. Cloud sync will retry shortly.');
+        return;
+      }
+    }
+    showToast('FocusX academic profile & study targets saved.');
+  }, [preferences, showToast, user]);
+
+  const handleSignOut = useCallback(async () => {
+    await signOutAccount();
+    setGuestUnlocked(false);
+    showToast('Signed out of your FocusX account.');
+  }, [showToast, signOutAccount]);
+
+  const handleResendVerification = useCallback(async () => {
+    const sent = await resendVerificationEmail();
+    showToast(
+      sent
+        ? 'Verification email sent — check your inbox to activate cloud sync.'
+        : 'Unable to send verification email right now. Try again shortly.'
+    );
+  }, [resendVerificationEmail, showToast]);
 
   const handleFocusOnTask = (task: AcademicTask) => {
     setLinkedTaskId(task.id);
@@ -648,7 +795,19 @@ export default function App() {
             exit={{ opacity: 0, y: -18, scale: 0.99 }}
             transition={{ duration: 0.45, ease: FLOW_EASE }}
           >
-            <LandingPage onEnterWorkspace={handleEnterWorkspace} />
+            <LandingPage
+              onEnterWorkspace={handleEnterWorkspace}
+              user={
+                user
+                  ? {
+                      displayName: user.displayName,
+                      email: user.email,
+                      photoURL: user.photoURL,
+                    }
+                  : null
+              }
+              onOpenAuthModal={handleOpenAuthModal}
+            />
           </motion.div>
         ) : (
           <motion.div
@@ -682,6 +841,9 @@ export default function App() {
           activeSection={activeSection}
           timerRunning={timerRunning}
           timerFormatted={formatShortClock(timerSecondsLeft)}
+          userPhotoURL={user?.photoURL ?? null}
+          isAuthenticated={Boolean(user)}
+          onOpenAuthModal={handleOpenAuthModal}
         />
 
         <Sidebar
@@ -859,6 +1021,7 @@ export default function App() {
                   <ProfileSection
                     preferences={preferences}
                     onUpdatePreferences={(patch) => setPreferences((p) => ({ ...p, ...patch }))}
+                    onSavePreferences={handleSavePreferences}
                     isDark={isDark}
                     onToggleTheme={() => setIsDark((d) => !d)}
                     totalNotes={notes.length + artifacts.length}
@@ -867,6 +1030,19 @@ export default function App() {
                     totalPulse={gameScores.totalPulse}
                     onResetAllData={handleResetAllData}
                     onNotify={showToast}
+                    firebaseUser={
+                      user
+                        ? {
+                            displayName: user.displayName,
+                            email: user.email,
+                            photoURL: user.photoURL,
+                            emailVerified: user.emailVerified,
+                          }
+                        : null
+                    }
+                    onOpenAuthModal={handleOpenAuthModal}
+                    onSignOut={handleSignOut}
+                    onResendVerification={handleResendVerification}
                   />
                 )}
               </motion.div>
@@ -918,6 +1094,19 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Interactive Login & Sign Up Modal with ShaderGradient Playground */}
+      <AuthModal
+        open={authModalOpen}
+        initialMode={authModalMode}
+        targetSection={pendingTargetSection}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setPendingTargetSection(null);
+        }}
+        onAuthSuccess={handleAuthModalSuccess}
+        onContinueAsGuest={handleContinueAsGuest}
+      />
     </MotionConfig>
   );
 }

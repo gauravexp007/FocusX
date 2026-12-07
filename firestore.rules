@@ -1,0 +1,332 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function userExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // --- Standalone Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'handle',
+          'major',
+          'institution',
+          'dailyGoalHours',
+          'defaultFocusMinutes',
+          'defaultBreakMinutes',
+          'readingGoalBooks',
+          'autoSyncOcr',
+          'weeklyDigest',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'handle',
+          'major',
+          'institution',
+          'dailyGoalHours',
+          'defaultFocusMinutes',
+          'defaultBreakMinutes',
+          'readingGoalBooks',
+          'autoSyncOcr',
+          'weeklyDigest',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        data.photoURL is string &&
+        data.photoURL.size() <= 500 &&
+        data.handle is string &&
+        data.handle.size() >= 1 &&
+        data.handle.size() <= 40 &&
+        data.major is string &&
+        data.major.size() >= 1 &&
+        data.major.size() <= 80 &&
+        data.institution is string &&
+        data.institution.size() >= 1 &&
+        data.institution.size() <= 100 &&
+        data.dailyGoalHours is number &&
+        data.dailyGoalHours >= 1 &&
+        data.dailyGoalHours <= 16 &&
+        data.defaultFocusMinutes is number &&
+        data.defaultFocusMinutes >= 5 &&
+        data.defaultFocusMinutes <= 120 &&
+        data.defaultBreakMinutes is number &&
+        data.defaultBreakMinutes >= 1 &&
+        data.defaultBreakMinutes <= 60 &&
+        data.readingGoalBooks is number &&
+        data.readingGoalBooks >= 1 &&
+        data.readingGoalBooks <= 200 &&
+        data.autoSyncOcr is bool &&
+        data.weeklyDigest is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'subject',
+          'dueDate',
+          'priority',
+          'status',
+          'estimatedBlocks',
+          'completedBlocks',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'subject',
+          'dueDate',
+          'priority',
+          'status',
+          'estimatedBlocks',
+          'completedBlocks',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 160 &&
+        data.subject is string &&
+        data.subject.size() >= 1 &&
+        data.subject.size() <= 60 &&
+        data.dueDate is string &&
+        data.dueDate.size() >= 1 &&
+        data.dueDate.size() <= 40 &&
+        data.priority is string &&
+        data.priority.size() <= 10 &&
+        data.priority in ['high', 'medium', 'low'] &&
+        data.status is string &&
+        data.status.size() <= 16 &&
+        data.status in ['todo', 'in-progress', 'done'] &&
+        data.estimatedBlocks is number &&
+        data.estimatedBlocks >= 1 &&
+        data.estimatedBlocks <= 20 &&
+        data.completedBlocks is number &&
+        data.completedBlocks >= 0 &&
+        data.completedBlocks <= 25 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFocusLog(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'subject',
+          'durationMinutes',
+          'completedAt',
+          'dayShort',
+          'taskTitle',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'subject',
+          'durationMinutes',
+          'completedAt',
+          'dayShort',
+          'taskTitle',
+          'createdAt'
+        ]) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.subject is string &&
+        data.subject.size() >= 1 &&
+        data.subject.size() <= 60 &&
+        data.durationMinutes is number &&
+        data.durationMinutes >= 1 &&
+        data.durationMinutes <= 240 &&
+        data.completedAt is string &&
+        data.completedAt.size() >= 1 &&
+        data.completedAt.size() <= 40 &&
+        data.dayShort is string &&
+        data.dayShort.size() == 3 &&
+        data.dayShort in ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] &&
+        data.taskTitle is string &&
+        data.taskTitle.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (Private Account & PII strictly owner-only) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update academic profile and study preferences
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'photoURL',
+            'handle',
+            'major',
+            'institution',
+            'dailyGoalHours',
+            'defaultFocusMinutes',
+            'defaultBreakMinutes',
+            'readingGoalBooks',
+            'autoSyncOcr',
+            'weeklyDigest',
+            'updatedAt'
+          ]) ||
+          // Action: Sync Google identity metadata on sign-in
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'email',
+            'displayName',
+            'photoURL',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- Subcollection: /users/{userId}/tasks/{taskId} ---
+      match /tasks/{taskId} {
+        allow get: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          userExists(userId);
+
+        allow list: if isOwner(userId) &&
+          isValidId(userId) &&
+          resource.data.ownerId == request.auth.uid &&
+          userExists(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isValidTask(incoming()) &&
+          incoming().ownerId == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          userExists(userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          isValidTask(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Action: Update task status
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            // Action: Increment completed focus blocks
+            incoming().diff(existing()).affectedKeys().hasOnly(['completedBlocks', 'updatedAt']) ||
+            // Action: Edit full task details
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'subject',
+              'dueDate',
+              'priority',
+              'status',
+              'estimatedBlocks',
+              'completedBlocks',
+              'updatedAt'
+            ])
+          ) &&
+          userExists(userId);
+
+        allow delete: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(taskId) &&
+          userExists(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/focusLogs/{logId} (Immutable Focus History) ---
+      match /focusLogs/{logId} {
+        allow get: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          userExists(userId);
+
+        allow list: if isOwner(userId) &&
+          isValidId(userId) &&
+          resource.data.ownerId == request.auth.uid &&
+          userExists(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          isValidFocusLog(incoming()) &&
+          incoming().ownerId == userId &&
+          incoming().createdAt == request.time &&
+          userExists(userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          userExists(userId);
+      }
+    }
+  }
+}

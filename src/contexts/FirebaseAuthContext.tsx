@@ -1,0 +1,179 @@
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
+import { auth, googleProvider } from '../firebase';
+
+interface FirebaseAuthContextValue {
+  user: User | null;
+  authReady: boolean;
+  signingIn: boolean;
+  authError: string | null;
+  signInWithGoogle: () => Promise<User | null>;
+  signInWithEmail: (email: string, password: string) => Promise<User | null>;
+  signUpWithEmail: (name: string, email: string, password: string) => Promise<User | null>;
+  resendVerificationEmail: () => Promise<boolean>;
+  signOutAccount: () => Promise<void>;
+  clearAuthError: () => void;
+}
+
+const FirebaseAuthContext = createContext<FirebaseAuthContextValue | null>(null);
+
+function formatAuthError(err: unknown, fallback: string): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: string }).code)
+      : '';
+
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized yet in Firebase Console > Authentication > Settings > Authorized domains.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication > Sign-in method > Email/Password). You can use Continue with Google right away.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Invalid email or password. Please check your credentials and try again.';
+    case 'auth/email-already-in-use':
+      return 'An account with this email already exists. Try switching to Log In instead.';
+    case 'auth/weak-password':
+      return 'Password should be at least 6 characters long.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a moment before trying again.';
+    default:
+      return err instanceof Error ? err.message : fallback;
+  }
+}
+
+export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
+
+  const signInWithGoogle = useCallback(async (): Promise<User | null> => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      return result.user;
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: string }).code)
+          : '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        return null;
+      }
+      setAuthError(formatAuthError(err, 'Unable to sign in with Google right now.'));
+      return null;
+    } finally {
+      setSigningIn(false);
+    }
+  }, []);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<User | null> => {
+      setSigningIn(true);
+      setAuthError(null);
+      try {
+        const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+        return result.user;
+      } catch (err: unknown) {
+        setAuthError(formatAuthError(err, 'Unable to log in with email right now.'));
+        return null;
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    []
+  );
+
+  const signUpWithEmail = useCallback(
+    async (name: string, email: string, password: string): Promise<User | null> => {
+      setSigningIn(true);
+      setAuthError(null);
+      try {
+        const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const trimmedName = name.trim();
+        if (trimmedName) {
+          await updateProfile(result.user, { displayName: trimmedName });
+        }
+        try {
+          await sendEmailVerification(result.user);
+        } catch {
+          // Verification email delivery failure should not block sign-up
+        }
+        setUser(auth.currentUser ?? result.user);
+        return result.user;
+      } catch (err: unknown) {
+        setAuthError(formatAuthError(err, 'Unable to create your account right now.'));
+        return null;
+      } finally {
+        setSigningIn(false);
+      }
+    },
+    []
+  );
+
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    try {
+      await sendEmailVerification(auth.currentUser);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const signOutAccount = useCallback(async () => {
+    setAuthError(null);
+    await signOut(auth);
+  }, []);
+
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  return (
+    <FirebaseAuthContext.Provider
+      value={{
+        user,
+        authReady,
+        signingIn,
+        authError,
+        signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        resendVerificationEmail,
+        signOutAccount,
+        clearAuthError,
+      }}
+    >
+      {children}
+    </FirebaseAuthContext.Provider>
+  );
+};
+
+export function useFirebaseAuth(): FirebaseAuthContextValue {
+  const ctx = useContext(FirebaseAuthContext);
+  if (!ctx) {
+    throw new Error('useFirebaseAuth must be used inside FirebaseAuthProvider');
+  }
+  return ctx;
+}
