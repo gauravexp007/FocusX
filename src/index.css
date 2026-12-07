@@ -952,7 +952,10 @@ h4 {
 @media (prefers-reduced-motion: reduce) {
   .fx-liquid-sheen-layer::after,
   .fx-x-wave-front,
-  .fx-x-wave-back {
+  .fx-x-wave-back,
+  .fx-auth-orb-a,
+  .fx-auth-orb-b,
+  .fx-auth-orb-c {
     animation: none !important;
   }
   .fx-glide-primary,
@@ -969,7 +972,119 @@ h4 {
   }
 }
 
+/* Auth Modal: Continuously Drifting Theme-Synced Color Shade Orbs */
+@keyframes fx-auth-orb-drift-a {
+  0% {
+    transform: translate3d(-8%, -6%, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(14%, 10%, 0) scale(1.12);
+  }
+  66% {
+    transform: translate3d(4%, 18%, 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(-8%, -6%, 0) scale(1);
+  }
+}
 
+@keyframes fx-auth-orb-drift-b {
+  0% {
+    transform: translate3d(10%, 12%, 0) scale(1.06);
+  }
+  38% {
+    transform: translate3d(-12%, -8%, 0) scale(0.94);
+  }
+  72% {
+    transform: translate3d(8%, -14%, 0) scale(1.14);
+  }
+  100% {
+    transform: translate3d(10%, 12%, 0) scale(1.06);
+  }
+}
 
+@keyframes fx-auth-orb-drift-c {
+  0% {
+    transform: translate3d(0%, 8%, 0) scale(0.96);
+  }
+  50% {
+    transform: translate3d(-14%, -10%, 0) scale(1.1);
+  }
+  100% {
+    transform: translate3d(0%, 8%, 0) scale(0.96);
+  }
+}
 
+.fx-auth-orb-a {
+  will-change: transform;
+  animation: fx-auth-orb-drift-a 14s ease-in-out infinite;
+}
 
+.fx-auth-orb-b {
+  will-change: transform;
+  animation: fx-auth-orb-drift-b 17s ease-in-out infinite;
+}
+
+.fx-auth-orb-c {
+  will-change: transform;
+  animation: fx-auth-orb-drift-c 12s ease-in-out infinite;
+}
+
+/* Auth Modal: Curved Inset Liquid Glass Card */
+.fx-auth-liquid-glass {
+  position: relative;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.76) 0%,
+    rgba(255, 255, 255, 0.58) 52%,
+    rgba(255, 255, 255, 0.72) 100%
+  );
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  backdrop-filter: blur(24px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 24px 64px -20px rgba(18, 14, 34, 0.24),
+    0 6px 20px -8px rgba(18, 14, 34, 0.12),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.36),
+    inset 1px 0 1px rgba(255, 255, 255, 0.52);
+}
+
+.fx-auth-liquid-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(255, 255, 255, 0.08) 32%,
+    rgba(255, 255, 255, 0) 58%,
+    rgba(255, 255, 255, 0.22) 100%
+  );
+}
+
+.dark .fx-auth-liquid-glass {
+  background: linear-gradient(
+    145deg,
+    rgba(26, 22, 36, 0.78) 0%,
+    rgba(20, 17, 29, 0.64) 55%,
+    rgba(28, 24, 38, 0.76) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 28px 70px -18px rgba(0, 0, 0, 0.56),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.24),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.07);
+}
+
+.dark .fx-auth-liquid-glass::before {
+  background: linear-gradient(
+    125deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(255, 255, 255, 0.02) 34%,
+    rgba(255, 255, 255, 0) 60%,
+    rgba(255, 255, 255, 0.06) 100%
+  );
+}
