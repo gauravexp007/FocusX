@@ -17,7 +17,6 @@ import {
 import { SectionId } from '../types';
 import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
 import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
-import { SHADER_GRADIENT_PALETTES, ShaderGradientCanvas } from './ShaderGradientCanvas';
 
 interface AuthModalProps {
   open: boolean;
@@ -178,16 +177,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <X className="w-4 h-4" />
             </button>
 
-            {/* LEFT PANE: Calm Hover-Reactive Focus Mode & Study Analysis Preview over ShaderGradient Background */}
-            <div className="relative lg:col-span-6 min-h-[380px] lg:min-h-[600px] overflow-hidden flex flex-col justify-between p-5 sm:p-6 select-none">
-              {/* Isolated Three.js ShaderGradient Background (responds smoothly to hover movement only) */}
-              <div className="absolute inset-0 z-0 pointer-events-none">
-                <ShaderGradientCanvas
-                  palette={SHADER_GRADIENT_PALETTES[0]}
-                  pulseSignal={0}
-                  speed={focusCardHovered || analyticsHovered ? 0.95 : 0.62}
-                />
-              </div>
+            {/* LEFT PANE: Calm Hover-Reactive Focus Mode & Study Analysis Preview */}
+            <div className="relative lg:col-span-6 min-h-[380px] lg:min-h-[600px] overflow-hidden flex flex-col justify-between p-5 sm:p-6 select-none bg-[#F8F3F6] dark:bg-[#1C1825] border-b lg:border-b-0 lg:border-r border-[#EAE0E6] dark:border-[#2B2436]">
+              {/* Subtle static architectural dot grid (no animated gradient) */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 z-0 pointer-events-none opacity-45 dark:opacity-25"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(rgba(163, 38, 91, 0.16) 1px, transparent 1px)',
+                  backgroundSize: '20px 20px',
+                }}
+              />
 
               {/* Top Brand Header Card (Solid white surface — never gradient over text) */}
               <div className="relative z-10 flex items-center justify-between gap-2">

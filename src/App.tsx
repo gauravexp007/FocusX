@@ -1095,7 +1095,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Interactive Login & Sign Up Modal with ShaderGradient Playground */}
+      {/* Login & Sign Up Modal */}
       <AuthModal
         open={authModalOpen}
         initialMode={authModalMode}
