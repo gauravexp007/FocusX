@@ -1,29 +1,23 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
-  Brain,
-  Check,
-  CheckSquare,
+  BarChart3,
+  Clock,
   Eye,
   EyeOff,
   Flame,
+  Headphones,
   Lock,
   Mail,
-  RotateCcw,
-  Sparkles,
+  TrendingUp,
   User as UserIcon,
-  Wind,
   X,
 } from 'lucide-react';
 import { SectionId } from '../types';
 import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
 import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
-import {
-  SHADER_GRADIENT_PALETTES,
-  ShaderGradientCanvas,
-  ShaderGradientPalette,
-} from './ShaderGradientCanvas';
+import { SHADER_GRADIENT_PALETTES, ShaderGradientCanvas } from './ShaderGradientCanvas';
 
 interface AuthModalProps {
   open: boolean;
@@ -32,14 +26,6 @@ interface AuthModalProps {
   onClose: () => void;
   onAuthSuccess: () => void;
   onContinueAsGuest: () => void;
-}
-
-type PlaygroundTab = 'math' | 'breath' | 'tasks';
-
-interface MathChallenge {
-  prompt: string;
-  answer: number;
-  options: number[];
 }
 
 const SECTION_LABELS: Record<SectionId, string> = {
@@ -54,31 +40,17 @@ const SECTION_LABELS: Record<SectionId, string> = {
   profile: 'Profile & Settings',
 };
 
-const MINI_TASKS = [
-  { id: 'mt-1', label: 'Complete 25m deep focus sprint', tag: 'Focus' },
-  { id: 'mt-2', label: 'Review Organic Chem notes', tag: 'Notes' },
-  { id: 'mt-3', label: 'Read 15 pages in Reading Studio', tag: 'Reading' },
+const WEEKLY_FOCUS_DATA = [
+  { day: 'Mon', hours: 3.2, pct: 56, score: 88, topic: 'Linear Algebra' },
+  { day: 'Tue', hours: 4.1, pct: 72, score: 91, topic: 'Organic Chem' },
+  { day: 'Wed', hours: 3.6, pct: 64, score: 89, topic: 'Cognitive Psych' },
+  { day: 'Thu', hours: 5.2, pct: 92, score: 96, topic: 'Deep Focus Peak' },
+  { day: 'Fri', hours: 4.4, pct: 78, score: 93, topic: 'Calculus II' },
+  { day: 'Sat', hours: 2.9, pct: 50, score: 86, topic: 'Reading Sprint' },
+  { day: 'Sun', hours: 4.0, pct: 70, score: 92, topic: 'Weekly Review' },
 ];
 
-function generateMathChallenge(level: number): MathChallenge {
-  const max = Math.min(28, 10 + level * 2);
-  const a = Math.floor(Math.random() * max) + 4;
-  const b = Math.floor(Math.random() * max) + 3;
-  const useSub = level > 1 && Math.random() > 0.62;
-  const hi = Math.max(a, b);
-  const lo = Math.min(a, b);
-  const answer = useSub ? hi - lo : a + b;
-  const prompt = useSub ? `${hi} - ${lo}` : `${a} + ${b}`;
-
-  const distractors = new Set<number>([answer]);
-  while (distractors.size < 3) {
-    const delta = (Math.floor(Math.random() * 7) + 1) * (Math.random() > 0.5 ? 1 : -1);
-    const candidate = Math.max(1, answer + delta);
-    if (candidate !== answer) distractors.add(candidate);
-  }
-  const options = Array.from(distractors).sort(() => Math.random() - 0.5);
-  return { prompt, answer, options };
-}
+const EQ_HEIGHTS = [42, 74, 58, 92, 66, 82, 48];
 
 const GoogleIcon: React.FC = () => (
   <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
@@ -124,24 +96,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Interactive ShaderGradient & FocusX Playground state
-  const [palette, setPalette] = useState<ShaderGradientPalette>(SHADER_GRADIENT_PALETTES[0]);
-  const [pulseSignal, setPulseSignal] = useState(0);
-  const [pulseOrigin, setPulseOrigin] = useState({ x: 0.5, y: 0.5 });
-  const [activeTab, setActiveTab] = useState<PlaygroundTab>('math');
-
-  // Mini-game 1: Math Spark
-  const [mathStreak, setMathStreak] = useState(0);
-  const [mathBest, setMathBest] = useState(0);
-  const [mathChallenge, setMathChallenge] = useState<MathChallenge>(() => generateMathChallenge(0));
-  const [mathFeedback, setMathFeedback] = useState<'hit' | 'miss' | null>(null);
-
-  // Mini-game 2: Focus Breath & Ripple Orb
-  const [rippleCount, setRippleCount] = useState(0);
-  const [orbPressed, setOrbPressed] = useState(false);
-
-  // Mini-game 3: Dust-Dissolve Checklist
-  const [doneTaskIds, setDoneTaskIds] = useState<string[]>([]);
+  // Hover-only state for the Focus Mode & Study Analysis showcase
+  const [focusCardHovered, setFocusCardHovered] = useState(false);
+  const [hoveredDayIdx, setHoveredDayIdx] = useState<number>(3);
+  const [analyticsHovered, setAnalyticsHovered] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -158,49 +116,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
-
-  const fireWave = useCallback((x = 0.5, y = 0.5) => {
-    setPulseOrigin({ x, y });
-    setPulseSignal((s) => s + 1);
-  }, []);
-
-  const handleSelectPalette = (next: ShaderGradientPalette) => {
-    setPalette(next);
-    fireWave(0.5, 0.5);
-  };
-
-  const handleMathPick = (choice: number) => {
-    if (choice === mathChallenge.answer) {
-      const nextStreak = mathStreak + 1;
-      setMathStreak(nextStreak);
-      setMathBest((b) => Math.max(b, nextStreak));
-      setMathFeedback('hit');
-      fireWave(0.5, 0.45);
-      window.setTimeout(() => {
-        setMathChallenge(generateMathChallenge(nextStreak));
-        setMathFeedback(null);
-      }, 240);
-    } else {
-      setMathStreak(0);
-      setMathFeedback('miss');
-      window.setTimeout(() => setMathFeedback(null), 320);
-    }
-  };
-
-  const handlePulseOrb = () => {
-    setRippleCount((c) => c + 1);
-    setOrbPressed(true);
-    fireWave(0.5, 0.52);
-    window.setTimeout(() => setOrbPressed(false), 380);
-  };
-
-  const handleToggleMiniTask = (id: string) => {
-    setDoneTaskIds((prev) => {
-      if (prev.includes(id)) return prev.filter((item) => item !== id);
-      fireWave(0.5, 0.6);
-      return [...prev, id];
-    });
-  };
 
   const handleGoogleClick = async () => {
     const signedInUser = await signInWithGoogle();
@@ -226,8 +141,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     [targetSection]
   );
 
-  const breathPhase =
-    rippleCount % 3 === 0 ? 'Tap to inhale' : rippleCount % 3 === 1 ? 'Hold calm' : 'Release & ripple';
+  const activeDay = WEEKLY_FOCUS_DATA[hoveredDayIdx] ?? WEEKLY_FOCUS_DATA[3];
+  const ringCircumference = 2 * Math.PI * 38;
+  const ringOffset = focusCardHovered ? ringCircumference * 0.16 : ringCircumference * 0.34;
 
   return (
     <AnimatePresence>
@@ -262,289 +178,221 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               <X className="w-4 h-4" />
             </button>
 
-            {/* LEFT PANE: Interactive FocusX Showcase over Live 3D WebGL ShaderGradient Background (gradient is ONLY in background, never over text) */}
-            <div
-              onClick={(e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const rx = (e.clientX - rect.left) / Math.max(rect.width, 1);
-                const ry = (e.clientY - rect.top) / Math.max(rect.height, 1);
-                fireWave(rx, ry);
-              }}
-              className="relative lg:col-span-6 min-h-[380px] lg:min-h-[600px] overflow-hidden flex flex-col justify-between p-5 sm:p-6 select-none cursor-crosshair"
-            >
-              {/* Isolated Three.js ShaderGradient Background Layer */}
+            {/* LEFT PANE: Calm Hover-Reactive Focus Mode & Study Analysis Preview over ShaderGradient Background */}
+            <div className="relative lg:col-span-6 min-h-[380px] lg:min-h-[600px] overflow-hidden flex flex-col justify-between p-5 sm:p-6 select-none">
+              {/* Isolated Three.js ShaderGradient Background (responds smoothly to hover movement only) */}
               <div className="absolute inset-0 z-0 pointer-events-none">
                 <ShaderGradientCanvas
-                  palette={palette}
-                  pulseSignal={pulseSignal}
-                  pulseOrigin={pulseOrigin}
-                  speed={orbPressed ? 1.4 : 0.78}
+                  palette={SHADER_GRADIENT_PALETTES[0]}
+                  pulseSignal={0}
+                  speed={focusCardHovered || analyticsHovered ? 0.95 : 0.62}
                 />
               </div>
 
-              {/* Top Bar inside Showcase: Solid high-contrast pill-free cards so text NEVER sits directly over raw gradient */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="relative z-10 flex items-center justify-between gap-2 cursor-default"
-              >
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white text-[#141218] shadow-sm border border-black/5">
+              {/* Top Brand Header Card (Solid white surface — never gradient over text) */}
+              <div className="relative z-10 flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white text-[#141218] shadow-sm border border-black/6">
                   <FocusXMark className="w-5 h-5" />
                   <span className="fx-lemon text-xs font-bold tracking-wide">
-                    Focus<span className="text-[#006948]">X</span> Playground
+                    Focus<span className="text-[#006948]">X</span>
                   </span>
                 </div>
 
-                {/* ShaderGradient Mood Switcher */}
-                <div
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white shadow-sm border border-black/5"
-                  aria-label="Shader gradient mood selector"
-                >
-                  {SHADER_GRADIENT_PALETTES.map((p) => {
-                    const active = p.id === palette.id;
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => handleSelectPalette(p)}
-                        title={`Shader mood: ${p.label}`}
-                        aria-label={`Switch background gradient to ${p.label}`}
-                        className={`w-5 h-5 rounded-md transition-transform cursor-pointer ${
-                          active
-                            ? 'ring-2 ring-[#141218] ring-offset-1 scale-110'
-                            : 'opacity-80 hover:opacity-100 hover:scale-105'
-                        }`}
-                        style={{ background: p.swatch }}
-                      />
-                    );
-                  })}
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white text-[#4E4656] text-[11px] font-semibold shadow-sm border border-black/6">
+                  <TrendingUp className="w-3.5 h-3.5 text-[#006948]" />
+                  <span>Focus &amp; Analysis</span>
                 </div>
               </div>
 
-              {/* Center Interactive FocusX Mini-Playground Card (Crisp opaque white card — NO backdrop-blur over WebGL, NO gradient over text) */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="relative z-10 my-5 bg-white text-[#141218] rounded-2xl p-4 sm:p-5 shadow-[0_20px_50px_-14px_rgba(12,10,18,0.34)] border border-black/8 cursor-default"
-              >
-                {/* Interactive Playground Mode Tabs */}
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#F4F2F6] mb-4">
-                  {[
-                    { id: 'math' as const, label: 'Math Spark', icon: Brain },
-                    { id: 'breath' as const, label: 'Calm Wave', icon: Wind },
-                    { id: 'tasks' as const, label: 'Mini Tasks', icon: CheckSquare },
-                  ].map((tab) => {
-                    const Icon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(tab.id);
-                          fireWave(0.5, 0.5);
-                        }}
-                        className={`flex items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-white text-[#141218] shadow-xs'
-                            : 'text-[#665E6E] hover:text-[#141218]'
-                        }`}
+              {/* Center Stack: Hover-Reactive Focus Mode Card + Study Analysis Card */}
+              <div className="relative z-10 my-5 flex flex-col gap-3.5">
+                {/* 1. Focus Mode Preview Card (hover-only animation) */}
+                <motion.div
+                  onMouseEnter={() => setFocusCardHovered(true)}
+                  onMouseLeave={() => setFocusCardHovered(false)}
+                  animate={{
+                    y: focusCardHovered ? -4 : 0,
+                  }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+                  className="bg-white text-[#141218] rounded-2xl p-4 sm:p-5 shadow-[0_18px_42px_-16px_rgba(12,10,18,0.34)] border border-black/8"
+                >
+                  <div className="flex items-center justify-between gap-4">
+                    {/* Animated SVG Focus Progress Ring */}
+                    <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
+                      <svg
+                        viewBox="0 0 92 92"
+                        className="w-full h-full -rotate-90"
+                        aria-hidden="true"
                       >
-                        <Icon className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                        <circle
+                          cx="46"
+                          cy="46"
+                          r="38"
+                          stroke="#EEF2F0"
+                          strokeWidth="6.5"
+                          fill="none"
+                        />
+                        <motion.circle
+                          cx="46"
+                          cy="46"
+                          r="38"
+                          stroke={focusCardHovered ? '#006948' : '#E11D6C'}
+                          strokeWidth="6.5"
+                          strokeLinecap="round"
+                          fill="none"
+                          strokeDasharray={ringCircumference}
+                          animate={{
+                            strokeDashoffset: ringOffset,
+                          }}
+                          transition={{ duration: 0.7, ease: FLOW_EASE }}
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="fx-lemon text-base font-bold text-[#141218] tabular-nums">
+                          {focusCardHovered ? '20:45' : '25:00'}
+                        </span>
+                        <span className="text-[10px] font-medium text-[#6E6678]">
+                          {focusCardHovered ? 'In Flow' : 'Deep Block'}
+                        </span>
+                      </div>
+                    </div>
 
-                {/* Playground Content */}
-                <AnimatePresence mode="wait" initial={false}>
-                  {activeTab === 'math' && (
-                    <motion.div
-                      key="pg-math"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.22, ease: FLOW_EASE }}
-                      className="space-y-4"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <div className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6678]">
-                            Quick Focus Warm-Up
-                          </div>
-                          <div className="text-xs text-[#6E6678] mt-0.5">
-                            Solve to ripple the 3D shader behind you
-                          </div>
+                    {/* Focus Session Details & Hover-Responsive Acoustic Bars */}
+                    <div className="flex-1 min-w-0 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#006948]">
+                          <Clock className="w-3.5 h-3.5" />
+                          Focus Mode
+                        </span>
+                        <span className="text-[11px] font-medium text-[#6E6678] tabular-nums">
+                          Block 3 / 4
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="text-sm font-bold text-[#141218] truncate">
+                          Organic Chemistry · Deep Session
                         </div>
-                        <div className="flex items-center gap-2 text-xs font-bold tabular-nums">
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#ECFDF5] text-[#006948]">
-                            <Flame className="w-3.5 h-3.5" />
-                            {mathStreak}
-                          </span>
-                          <span className="px-2.5 py-1 rounded-lg bg-[#F5F3F7] text-[#4E4656]">
-                            Best {mathBest}
-                          </span>
+                        <div className="inline-flex items-center gap-1.5 text-xs text-[#6E6678] mt-0.5">
+                          <Headphones className="w-3.5 h-3.5 text-[#A3265B]" />
+                          <span>Library Rain · 40Hz Focus Hum</span>
                         </div>
                       </div>
 
-                      <motion.div
-                        key={mathChallenge.prompt}
-                        initial={{ scale: 0.96, opacity: 0.5 }}
-                        animate={{
-                          scale: mathFeedback === 'hit' ? 1.04 : 1,
-                          x: mathFeedback === 'miss' ? [0, -6, 6, -4, 0] : 0,
-                          opacity: 1,
-                        }}
-                        transition={{ duration: 0.25 }}
-                        className={`rounded-xl py-4 px-4 text-center border transition-colors ${
-                          mathFeedback === 'hit'
-                            ? 'bg-[#ECFDF5] border-[#10B981]/50'
-                            : mathFeedback === 'miss'
-                              ? 'bg-[#FFF1F2] border-[#F43F5E]/40'
-                              : 'bg-[#FAF8FB] border-black/6'
-                        }`}
-                      >
-                        <div className="fx-lemon text-2xl sm:text-3xl font-bold text-[#141218] tabular-nums">
-                          {mathChallenge.prompt} = ?
-                        </div>
-                      </motion.div>
-
-                      <div className="grid grid-cols-3 gap-2">
-                        {mathChallenge.options.map((opt) => (
-                          <motion.button
-                            key={opt}
-                            type="button"
-                            whileHover={{ y: -1 }}
-                            whileTap={{ scale: 0.95 }}
-                            onClick={() => handleMathPick(opt)}
-                            className="py-2.5 rounded-xl bg-[#141218] hover:bg-[#006948] text-white font-bold text-sm tabular-nums transition-colors cursor-pointer"
-                          >
-                            {opt}
-                          </motion.button>
+                      {/* Subtle Acoustic Wave Bars that smoothly expand on hover */}
+                      <div className="flex items-end gap-1.5 h-6 pt-1" aria-hidden="true">
+                        {EQ_HEIGHTS.map((h, i) => (
+                          <motion.span
+                            key={i}
+                            animate={{
+                              height: focusCardHovered
+                                ? `${Math.min(100, h + ((i % 3) * 14 + 10))}%`
+                                : `${Math.max(26, Math.round(h * 0.55))}%`,
+                            }}
+                            transition={{
+                              duration: 0.45,
+                              delay: i * 0.035,
+                              ease: FLOW_EASE,
+                            }}
+                            className="w-1.5 rounded-full bg-gradient-to-t from-[#006948] to-[#2DD4BF]"
+                          />
                         ))}
                       </div>
-                    </motion.div>
-                  )}
+                    </div>
+                  </div>
+                </motion.div>
 
-                  {activeTab === 'breath' && (
-                    <motion.div
-                      key="pg-breath"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.22, ease: FLOW_EASE }}
-                      className="flex flex-col items-center text-center py-2 gap-3"
-                    >
-                      <div className="text-xs font-medium text-[#6E6678]">
-                        Tap the FocusX orb to send waves into the 3D shader
-                      </div>
+                {/* 2. Study Analysis Card (hover over any bar to inspect day cadence) */}
+                <motion.div
+                  onMouseEnter={() => setAnalyticsHovered(true)}
+                  onMouseLeave={() => setAnalyticsHovered(false)}
+                  animate={{
+                    y: analyticsHovered ? -4 : 0,
+                  }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+                  className="bg-white text-[#141218] rounded-2xl p-4 sm:p-5 shadow-[0_18px_42px_-16px_rgba(12,10,18,0.34)] border border-black/8 space-y-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <BarChart3 className="w-4 h-4 text-[#006948]" />
+                      <span className="text-xs font-bold text-[#141218]">
+                        Weekly Focus Analysis
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-[#006948] tabular-nums">
+                      {activeDay.day} · {activeDay.hours.toFixed(1)}h · {activeDay.score}% Flow
+                    </div>
+                  </div>
 
-                      <motion.button
-                        type="button"
-                        onClick={handlePulseOrb}
-                        whileHover={{ scale: 1.04 }}
-                        whileTap={{ scale: 0.92 }}
-                        animate={{
-                          scale: orbPressed ? 1.1 : 1,
-                        }}
-                        transition={{ type: 'spring', stiffness: 320, damping: 18 }}
-                        className="relative w-28 h-28 rounded-full flex items-center justify-center text-white font-bold shadow-lg cursor-pointer"
-                        style={{ background: palette.swatch }}
-                      >
-                        <span className="w-20 h-20 rounded-full bg-white text-[#141218] flex flex-col items-center justify-center shadow-inner">
-                          <Sparkles className="w-5 h-5 text-[#006948] mb-0.5" />
-                          <span className="fx-lemon text-xs tabular-nums">{rippleCount}</span>
-                        </span>
-                      </motion.button>
-
-                      <div className="flex items-center gap-3 text-xs font-semibold text-[#141218]">
-                        <span>{breathPhase}</span>
-                        <span className="text-[#9E95A6]">·</span>
-                        <span className="text-[#006948] tabular-nums">{rippleCount} waves sent</span>
-                      </div>
-                    </motion.div>
-                  )}
-
-                  {activeTab === 'tasks' && (
-                    <motion.div
-                      key="pg-tasks"
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -6 }}
-                      transition={{ duration: 0.22, ease: FLOW_EASE }}
-                      className="space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#6E6678]">
-                          Check off study sprints ({doneTaskIds.length}/{MINI_TASKS.length})
-                        </span>
-                        {doneTaskIds.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setDoneTaskIds([])}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#006948] hover:underline cursor-pointer"
-                          >
-                            <RotateCcw className="w-3 h-3" />
-                            Reset
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="space-y-2">
-                        {MINI_TASKS.map((t) => {
-                          const done = doneTaskIds.includes(t.id);
-                          return (
-                            <motion.button
-                              key={t.id}
-                              type="button"
-                              whileTap={{ scale: 0.98 }}
-                              onClick={() => handleToggleMiniTask(t.id)}
-                              className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                                done
-                                  ? 'bg-[#ECFDF5] border-[#10B981]/40 opacity-75'
-                                  : 'bg-[#FAF8FB] hover:bg-[#F3EFF6] border-black/6'
+                  {/* Interactive Hover-Only Weekly Cadence Bars */}
+                  <div className="grid grid-cols-7 gap-2 items-end h-24 pt-2 px-1">
+                    {WEEKLY_FOCUS_DATA.map((item, idx) => {
+                      const isSelected = idx === hoveredDayIdx;
+                      return (
+                        <div
+                          key={item.day}
+                          onMouseEnter={() => setHoveredDayIdx(idx)}
+                          className="h-full flex flex-col items-center justify-end gap-1.5 cursor-default"
+                        >
+                          <div className="w-full flex-1 flex items-end justify-center">
+                            <motion.div
+                              animate={{
+                                height: `${isSelected ? Math.min(100, item.pct + 10) : item.pct}%`,
+                                scaleX: isSelected ? 1.08 : 1,
+                              }}
+                              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                              className={`w-full max-w-[26px] rounded-t-lg transition-colors duration-200 ${
+                                isSelected
+                                  ? 'bg-[#006948]'
+                                  : 'bg-[#E6ECE9] hover:bg-[#99DFC5]'
                               }`}
-                            >
-                              <span className="flex items-center gap-2.5 min-w-0">
-                                <span
-                                  className={`w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
-                                    done
-                                      ? 'bg-[#006948] border-[#006948] text-white'
-                                      : 'bg-white border-[#CBD5E1]'
-                                  }`}
-                                >
-                                  {done && <Check className="w-3 h-3" />}
-                                </span>
-                                <span
-                                  className={`text-xs font-semibold truncate ${
-                                    done ? 'line-through text-[#6E6678]' : 'text-[#141218]'
-                                  }`}
-                                >
-                                  {t.label}
-                                </span>
-                              </span>
-                              <span className="text-[11px] font-medium text-[#6E6678] shrink-0">
-                                {t.tag}
-                              </span>
-                            </motion.button>
-                          );
-                        })}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                            />
+                          </div>
+                          <span
+                            className={`text-[10px] font-semibold transition-colors ${
+                              isSelected ? 'text-[#006948]' : 'text-[#7C7286]'
+                            }`}
+                          >
+                            {item.day}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Compact Focus Metrics Strip with Hover Micro-Lift */}
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-black/6">
+                    {[
+                      { label: 'Weekly Deep Work', value: '27.4 hrs', accent: 'text-[#006948]' },
+                      { label: 'Focus Efficiency', value: `${activeDay.score}%`, accent: 'text-[#A3265B]' },
+                      { label: 'Active Streak', value: '14 days', accent: 'text-[#EA580C]' },
+                    ].map((metric) => (
+                      <motion.div
+                        key={metric.label}
+                        whileHover={{ y: -2 }}
+                        transition={{ type: 'spring', stiffness: 400, damping: 24 }}
+                        className="rounded-xl bg-[#F8F6FA] border border-black/5 px-2.5 py-2"
+                      >
+                        <div className={`fx-lemon text-xs font-bold tabular-nums ${metric.accent}`}>
+                          {metric.value}
+                        </div>
+                        <div className="text-[10px] text-[#6E6678] mt-0.5 truncate">
+                          {metric.label}
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+                </motion.div>
               </div>
 
-              {/* Bottom Caption Card (Clean solid surface — never text directly over gradient) */}
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="relative z-10 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white text-[#141218] shadow-sm border border-black/5 cursor-default"
-              >
-                <div className="text-xs font-medium text-[#4E4656]">
-                  Click anywhere on the gradient background to ripple ·{' '}
-                  <span className="font-semibold text-[#141218]">{palette.label}</span>
+              {/* Bottom Calm Summary Strip (Solid white surface) */}
+              <div className="relative z-10 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-white text-[#141218] shadow-sm border border-black/6">
+                <div className="text-xs font-medium text-[#4E4656] truncate">
+                  {activeDay.topic} — calm deep focus with clear daily analytics
                 </div>
-                <span className="text-[11px] font-semibold text-[#006948] shrink-0">
-                  Interactive
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#006948] shrink-0">
+                  <Flame className="w-3.5 h-3.5" />
+                  14d
                 </span>
               </div>
             </div>
