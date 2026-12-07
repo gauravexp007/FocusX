@@ -52,7 +52,7 @@ interface ShowcaseSlide {
 const SHOWCASE_SLIDES: ShowcaseSlide[] = [
   {
     id: 'goals',
-    lottiePath: '/lottie/goals.json',
+    lottiePath: '/lottie/goals.json?v=2',
     tag: 'Goals & Analytics',
     title: 'Turn Focus Hours into Measurable Goals',
     subtitle:
@@ -258,7 +258,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.28, ease: SMOOTH_EASE_IN_OUT }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#120F1A]/60 backdrop-blur-[4px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-white/80 backdrop-blur-[10px] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="focusx-auth-title"
@@ -269,7 +269,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             exit={{ opacity: 0, y: 14, scale: 0.97 }}
             transition={{ duration: 0.38, ease: SMOOTH_EASE_IN_OUT }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[1020px] rounded-[32px] overflow-hidden border border-white/55 dark:border-white/15 shadow-[0_36px_100px_-22px_rgba(12,10,24,0.58)] grid grid-cols-1 lg:grid-cols-12 my-auto"
+            className="relative w-full max-w-[1020px] rounded-[32px] overflow-hidden border border-black/[0.07] dark:border-white/15 shadow-[0_32px_90px_-24px_rgba(30,24,54,0.22),0_10px_28px_-10px_rgba(30,24,54,0.10)] grid grid-cols-1 lg:grid-cols-12 my-auto"
           >
             {/* FULL-MODAL CONTINUOUSLY MOVING THEME-SYNCED COLOR SHADE BACKGROUND */}
             <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
