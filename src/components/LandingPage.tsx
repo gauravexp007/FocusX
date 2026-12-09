@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, MotionValue, useScroll, useSpring, useTransform } from 'motion/react';
-import { ArrowDown, ArrowRight, RotateCcw } from 'lucide-react';
+import { ArrowDown, ArrowRight, RotateCcw, UserCircle2 } from 'lucide-react';
 import { SectionId } from '../types';
 import { FLOW_EASE, HoverRollText, SOFT_SPRING } from './MotionPrimitives';
 import { prefersReducedMotion } from '../utils/gsapMotion';
@@ -16,12 +16,14 @@ import {
 
 interface LandingPageProps {
   onEnterWorkspace: (targetSection?: SectionId) => void;
+  studentName?: string;
   user?: {
     displayName: string | null;
     email: string | null;
     photoURL: string | null;
   } | null;
   onOpenAuthModal?: (mode?: 'login' | 'signup') => void;
+  onOpenProfileSection?: () => void;
 }
 
 interface LandingFeatureItem {
@@ -616,8 +618,10 @@ const LayeredFeatureSection: React.FC<{
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   onEnterWorkspace,
+  studentName,
   user,
   onOpenAuthModal,
+  onOpenProfileSection,
 }) => {
   const reduced = prefersReducedMotion();
   const [typedText, setTypedText] = useState(reduced ? TYPED_DESCRIPTION : '');
@@ -1032,41 +1036,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
           </nav>
 
-          {/* Zone 3: Account chip / Log In + Open Workspace */}
+          {/* Zone 3: Profile Icon + Log In + Open Workspace */}
           <div className="flex items-center gap-2 shrink-0">
-            {user ? (
+            {!user && onOpenAuthModal && (
               <button
                 type="button"
-                onClick={() => onEnterWorkspace('profile')}
-                title={`Signed in as ${user.displayName || user.email || 'FocusX Account'}`}
-                className="hidden sm:inline-flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-xl bg-white/85 hover:bg-white border border-black/10 text-[#141218] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => onOpenAuthModal('login')}
+                className="hidden sm:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-[#1E1A24] hover:text-[#006948] hover:bg-white/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                {user.photoURL ? (
-                  <img
-                    src={user.photoURL}
-                    alt={user.displayName || 'Account avatar'}
-                    referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded-lg object-cover"
-                  />
-                ) : (
-                  <span className="w-6 h-6 rounded-lg bg-[#006948] text-white text-[11px] font-bold flex items-center justify-center">
-                    {(user.displayName || user.email || 'F').charAt(0).toUpperCase()}
-                  </span>
-                )}
-                <span className="max-w-[96px] truncate">
-                  {user.displayName?.split(' ')[0] || 'Account'}
-                </span>
+                <HoverRollText text="Log In" />
               </button>
-            ) : (
-              onOpenAuthModal && (
-                <button
-                  type="button"
-                  onClick={() => onOpenAuthModal('login')}
-                  className="hidden sm:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-[#1E1A24] hover:text-[#006948] hover:bg-white/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <HoverRollText text="Log In" />
-                </button>
-              )
             )}
 
             <button
@@ -1077,6 +1056,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <HoverRollText text="Open Workspace" />
               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
             </button>
+
+            {onOpenProfileSection && (
+              <button
+                type="button"
+                onClick={onOpenProfileSection}
+                aria-label="Open your FocusX profile"
+                title={
+                  user
+                    ? `Profile (${studentName || user.displayName || user.email || 'Account'})`
+                    : 'Create or edit your FocusX profile'
+                }
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-black/12 hover:border-[#006948]/50 text-[#141218] hover:text-[#006948] shadow-xs transition-all cursor-pointer shrink-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
+              >
+                {user?.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={studentName || user.displayName || 'Profile avatar'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                ) : user ? (
+                  <span className="w-full h-full bg-[#006948] text-white text-xs font-bold flex items-center justify-center">
+                    {(studentName || user.displayName || user.email || 'F')
+                      .charAt(0)
+                      .toUpperCase()}
+                  </span>
+                ) : (
+                  <UserCircle2 className="w-5 h-5" />
+                )}
+              </button>
+            )}
           </div>
         </div>
       </header>

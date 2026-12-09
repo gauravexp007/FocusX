@@ -55,6 +55,7 @@ import { BrainGamesSection } from './components/BrainGamesSection';
 import { ProfileSection } from './components/ProfileSection';
 import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
+import { SiteProfileModal } from './components/SiteProfileModal';
 import { useFirebaseAuth } from './contexts/FirebaseAuthContext';
 import {
   createCloudFocusLog,
@@ -63,6 +64,7 @@ import {
   ensureAndLoadUserProfile,
   loadCloudFocusLogs,
   loadCloudTasks,
+  SaveProfileResult,
   saveUserProfileToCloud,
   updateCloudTaskBlocks,
   updateCloudTaskStatus,
@@ -105,6 +107,7 @@ export default function App() {
   const [streakModalOpen, setStreakModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
+  const [siteProfileOpen, setSiteProfileOpen] = useState(false);
   const [pendingTargetSection, setPendingTargetSection] = useState<SectionId | null>(null);
   const [pendingSharedNote, setPendingSharedNote] = useState<StudyNote | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -484,19 +487,41 @@ export default function App() {
     showToast('Task removed.');
   };
 
-  const handleSavePreferences = useCallback(async () => {
-    if (user && user.emailVerified) {
-      try {
-        await saveUserProfileToCloud(user, preferences);
-        showToast('Saved and synced your FocusX profile to Firebase Cloud.');
-        return;
-      } catch {
-        showToast('Saved locally. Cloud sync will retry shortly.');
-        return;
+  const handleSavePreferences = useCallback(
+    async (overridePrefs?: UserPreferences): Promise<SaveProfileResult> => {
+      const targetPrefs = overridePrefs ?? preferences;
+      if (overridePrefs) {
+        setPreferences(overridePrefs);
       }
-    }
-    showToast('FocusX academic profile & study targets saved.');
-  }, [preferences, showToast, user]);
+
+      if (user && user.emailVerified) {
+        const result = await saveUserProfileToCloud(user, targetPrefs);
+        if (!result.ok) {
+          if (result.reason === 'username-taken') {
+            showToast('That username is already taken. Please pick another.');
+          } else if (result.reason === 'invalid-username') {
+            showToast('Username must be 3–24 lowercase letters, numbers, or underscores.');
+          } else {
+            showToast('Saved locally. Cloud sync will retry shortly.');
+          }
+          return result;
+        }
+        if (result.savedUsername) {
+          setPreferences((prev) => ({
+            ...prev,
+            username: result.savedUsername || prev.username,
+            handle: `@${result.savedUsername}`,
+          }));
+        }
+        showToast('Saved and synced your FocusX profile to Firebase Cloud.');
+        return result;
+      }
+
+      showToast('FocusX profile saved locally.');
+      return { ok: true };
+    },
+    [preferences, setPreferences, showToast, user]
+  );
 
   const handleSignOut = useCallback(async () => {
     await signOutAccount();
@@ -787,6 +812,7 @@ export default function App() {
           >
             <LandingPage
               onEnterWorkspace={handleEnterWorkspace}
+              studentName={preferences.studentName}
               user={
                 user
                   ? {
@@ -797,6 +823,7 @@ export default function App() {
                   : null
               }
               onOpenAuthModal={handleOpenAuthModal}
+              onOpenProfileSection={() => setSiteProfileOpen(true)}
             />
           </motion.div>
         ) : (
@@ -1023,6 +1050,7 @@ export default function App() {
                     firebaseUser={
                       user
                         ? {
+                            uid: user.uid,
                             displayName: user.displayName,
                             email: user.email,
                             photoURL: user.photoURL,
@@ -1084,6 +1112,28 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Main Website Profile Section Modal */}
+      <SiteProfileModal
+        open={siteProfileOpen}
+        onClose={() => setSiteProfileOpen(false)}
+        preferences={preferences}
+        onSaveProfile={handleSavePreferences}
+        onOpenAuthModal={handleOpenAuthModal}
+        onOpenWorkspace={() => handleEnterWorkspace('overview')}
+        onSignOut={handleSignOut}
+        firebaseUser={
+          user
+            ? {
+                uid: user.uid,
+                displayName: user.displayName,
+                email: user.email,
+                photoURL: user.photoURL,
+                emailVerified: user.emailVerified,
+              }
+            : null
+        }
+      />
 
       {/* Login & Sign Up Modal */}
       <AuthModal

@@ -11,9 +11,16 @@ import {
 
 export const INITIAL_PREFERENCES: UserPreferences = {
   studentName: 'Alex Vance',
+  username: '',
   handle: '@alex_scholar',
+  phoneNumber: '',
+  showPhonePublicly: false,
+  bio: 'Focused on deep study sessions, organized reading notes, and steady daily progress.',
   institution: "Stanford '26",
   major: 'Cognitive Science & Neurobiology',
+  location: '',
+  website: '',
+  studyInterests: 'Deep Focus, Cognitive Science, Reading',
   termLabel: 'W26',
   termWeek: 9,
   termTotalWeeks: 14,

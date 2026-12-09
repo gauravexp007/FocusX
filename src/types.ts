@@ -247,9 +247,16 @@ export interface GameScores {
 
 export interface UserPreferences {
   studentName: string;
+  username: string;
   handle: string;
+  phoneNumber: string;
+  showPhonePublicly: boolean;
+  bio: string;
   institution: string;
   major: string;
+  location: string;
+  website: string;
+  studyInterests: string;
   termLabel: string;
   termWeek: number;
   termTotalWeeks: number;

@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private FocusX student account profile and study preferences stored per authenticated user.",
+      "description": "Private FocusX student account profile, unique username, optional phone number with visibility setting, bio, and study preferences stored per authenticated user.",
       "type": "object",
       "properties": {
         "uid": {
@@ -30,11 +30,31 @@
           "maxLength": 500,
           "description": "Profile avatar URL from Google Sign-In or empty string."
         },
+        "username": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^(|[a-z0-9_]{3,24})$",
+          "description": "Globally unique lowercase FocusX username reserved in /usernames/{username}."
+        },
         "handle": {
           "type": "string",
           "minLength": 1,
           "maxLength": 40,
-          "description": "Student handle."
+          "description": "Student @handle."
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional phone number stored privately on the user profile."
+        },
+        "showPhonePublicly": {
+          "type": "boolean",
+          "description": "Whether the user opted in to displaying their phone number to others on their profile."
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 260,
+          "description": "Short personal or academic biography."
         },
         "major": {
           "type": "string",
@@ -47,6 +67,25 @@
           "minLength": 1,
           "maxLength": 100,
           "description": "School or university name."
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional city or region."
+        },
+        "website": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional personal website or portfolio link."
+        },
+        "studyInterests": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Comma-separated study interests and focus topics."
+        },
+        "publicDossier": {
+          "type": "boolean",
+          "description": "Whether the student's profile card is visible to others."
         },
         "dailyGoalHours": {
           "type": "number",
@@ -100,6 +139,33 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UsernameReservation": {
+      "title": "UsernameReservation",
+      "description": "Global unique username claim document keyed by lowercase username to enforce atomic uniqueness across FocusX accounts.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this username."
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Lowercase unique username matching the document ID."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the username was claimed."
+        }
+      },
+      "required": ["uid", "username", "createdAt"]
     },
     "AcademicTask": {
       "title": "AcademicTask",
@@ -231,7 +297,11 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user account document containing profile identity, PII email, and study preferences. Strictly owner-only."
+      "description": "Private user account document containing profile identity, PII email/phone, bio, and study preferences. Strictly owner-only."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameReservation" },
+      "description": "Unique username reservation registry enforcing atomic global uniqueness without exposing user PII or allowing enumeration."
     },
     "/users/{userId}/tasks/{taskId}": {
       "schema": { "$ref": "#/entities/AcademicTask" },

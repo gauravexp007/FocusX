@@ -1,7 +1,27 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Cloud, LogIn, LogOut, MailCheck, Moon, RotateCcw, Save, Sun } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Cloud,
+  Eye,
+  EyeOff,
+  Loader2,
+  LogIn,
+  LogOut,
+  MailCheck,
+  Moon,
+  RotateCcw,
+  Save,
+  Sun,
+} from 'lucide-react';
 import { UserPreferences } from '../types';
+import {
+  checkUsernameAvailability,
+  isValidUsernameFormat,
+  normalizeUsername,
+  UsernameAvailability,
+} from '../utils/firebaseSync';
 import { ScholarAvatar } from './BookCoverArt';
 import { FLOW_SPRING, flowItem, staggerContainer } from './MotionPrimitives';
 
@@ -18,6 +38,7 @@ interface ProfileSectionProps {
   onResetAllData: () => void;
   onNotify: (msg: string) => void;
   firebaseUser?: {
+    uid?: string;
     displayName: string | null;
     email: string | null;
     photoURL: string | null;
@@ -46,6 +67,35 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   onResendVerification,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [usernameStatus, setUsernameStatus] = useState<UsernameAvailability>('idle');
+
+  useEffect(() => {
+    const raw = (preferences.username || '').trim();
+    const normalized = normalizeUsername(raw);
+    if (!raw) {
+      setUsernameStatus('idle');
+      return;
+    }
+    if (!isValidUsernameFormat(normalized)) {
+      setUsernameStatus('invalid');
+      return;
+    }
+    if (!firebaseUser || !firebaseUser.emailVerified) {
+      setUsernameStatus('available');
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameStatus('checking');
+    const timer = window.setTimeout(async () => {
+      const result = await checkUsernameAvailability(normalized, firebaseUser.uid);
+      if (!cancelled) setUsernameStatus(result);
+    }, 360);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [preferences.username, firebaseUser]);
 
   return (
     <motion.div
@@ -219,24 +269,156 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
             </label>
 
             <label className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">Major / Program</span>
+              <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">
+                Unique Username
+              </span>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-[#8A7177] dark:text-[#9D8F99]">
+                  @
+                </span>
+                <input
+                  type="text"
+                  maxLength={24}
+                  value={preferences.username || ''}
+                  onChange={(e) => {
+                    const cleaned = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '');
+                    onUpdatePreferences({
+                      username: cleaned,
+                      handle: cleaned ? `@${cleaned}` : preferences.handle,
+                    });
+                  }}
+                  placeholder="your_unique_username"
+                  className="w-full bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl pl-8 pr-9 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2">
+                  {usernameStatus === 'checking' && (
+                    <Loader2 className="w-4 h-4 text-[#8A7177] animate-spin" />
+                  )}
+                  {(usernameStatus === 'available' || usernameStatus === 'owned') && (
+                    <CheckCircle2 className="w-4 h-4 text-[#006948] dark:text-[#6EE7B7]" />
+                  )}
+                  {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
+                    <AlertCircle className="w-4 h-4 text-[#E11D6C]" />
+                  )}
+                </span>
+              </div>
+              {usernameStatus === 'taken' && (
+                <span className="text-[11px] text-[#E11D6C] font-medium">
+                  Username already taken — try another.
+                </span>
+              )}
+              {usernameStatus === 'invalid' && (
+                <span className="text-[11px] text-[#B45309] dark:text-[#FBBF24]">
+                  Use 3–24 lowercase letters, numbers, or underscores.
+                </span>
+              )}
+              {(usernameStatus === 'available' || usernameStatus === 'owned') && (
+                <span className="text-[11px] text-[#006948] dark:text-[#6EE7B7]">
+                  {usernameStatus === 'owned' ? 'Your reserved unique username' : 'Username is available'}
+                </span>
+              )}
+            </label>
+
+            <div className="flex flex-col gap-1.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">
+                  Phone Number
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdatePreferences({ showPhonePublicly: !preferences.showPhonePublicly })
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    preferences.showPhonePublicly
+                      ? 'bg-[#ECFDF5] text-[#006948] dark:bg-[#0D3326] dark:text-[#6EE7B7]'
+                      : 'bg-[#F3E7EE] text-[#574146] dark:bg-[#26212E] dark:text-[#B5A8B2]'
+                  }`}
+                >
+                  {preferences.showPhonePublicly ? (
+                    <>
+                      <Eye className="w-3 h-3" />
+                      Shown to others
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff className="w-3 h-3" />
+                      Hidden from others
+                    </>
+                  )}
+                </button>
+              </div>
               <input
-                type="text"
-                value={preferences.major}
-                onChange={(e) => onUpdatePreferences({ major: e.target.value })}
+                type="tel"
+                maxLength={24}
+                value={preferences.phoneNumber || ''}
+                onChange={(e) => onUpdatePreferences({ phoneNumber: e.target.value })}
+                placeholder="+91 98765 43210"
                 className="bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
+              />
+            </div>
+
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">Bio</span>
+              <textarea
+                rows={2}
+                maxLength={260}
+                value={preferences.bio || ''}
+                onChange={(e) => onUpdatePreferences({ bio: e.target.value })}
+                placeholder="Share your study focus, goals, or interests..."
+                className="bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B] resize-none"
               />
             </label>
 
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">Institution</span>
-              <input
-                type="text"
-                value={preferences.institution}
-                onChange={(e) => onUpdatePreferences({ institution: e.target.value })}
-                className="bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
-              />
-            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">
+                  Major / Program
+                </span>
+                <input
+                  type="text"
+                  value={preferences.major}
+                  onChange={(e) => onUpdatePreferences({ major: e.target.value })}
+                  className="bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">Institution</span>
+                <input
+                  type="text"
+                  value={preferences.institution}
+                  onChange={(e) => onUpdatePreferences({ institution: e.target.value })}
+                  className="bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">Location</span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={preferences.location || ''}
+                  onChange={(e) => onUpdatePreferences({ location: e.target.value })}
+                  placeholder="City, Country"
+                  className="bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold text-[#574146] dark:text-[#C4B7C1]">Website</span>
+                <input
+                  type="text"
+                  maxLength={200}
+                  value={preferences.website || ''}
+                  onChange={(e) => onUpdatePreferences({ website: e.target.value })}
+                  placeholder="https://yoursite.com"
+                  className="bg-[#FCF1F6] dark:bg-[#231E2B] border border-[#EAE0E5] dark:border-[#342D3E] rounded-xl px-3.5 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none focus:border-[#A3265B]"
+                />
+              </label>
+            </div>
           </div>
         </section>
 

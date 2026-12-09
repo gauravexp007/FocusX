@@ -12,6 +12,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidUsername(name) {
+      return name is string && name.size() >= 3 && name.size() <= 24 && name.matches('^[a-z0-9_]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -60,9 +64,17 @@ service cloud.firestore {
           'email',
           'displayName',
           'photoURL',
+          'username',
           'handle',
+          'phoneNumber',
+          'showPhonePublicly',
+          'bio',
           'major',
           'institution',
+          'location',
+          'website',
+          'studyInterests',
+          'publicDossier',
           'dailyGoalHours',
           'defaultFocusMinutes',
           'defaultBreakMinutes',
@@ -83,15 +95,23 @@ service cloud.firestore {
         data.displayName.size() <= 80 &&
         data.photoURL is string &&
         data.photoURL.size() <= 500 &&
+        (!('username' in data) || (data.username is string && (data.username.size() == 0 || isValidUsername(data.username)))) &&
         data.handle is string &&
         data.handle.size() >= 1 &&
         data.handle.size() <= 40 &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24)) &&
+        (!('showPhonePublicly' in data) || data.showPhonePublicly is bool) &&
+        (!('bio' in data) || (data.bio is string && data.bio.size() <= 260)) &&
         data.major is string &&
         data.major.size() >= 1 &&
         data.major.size() <= 80 &&
         data.institution is string &&
         data.institution.size() >= 1 &&
         data.institution.size() <= 100 &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 80)) &&
+        (!('website' in data) || (data.website is string && data.website.size() <= 200)) &&
+        (!('studyInterests' in data) || (data.studyInterests is string && data.studyInterests.size() <= 160)) &&
+        (!('publicDossier' in data) || data.publicDossier is bool) &&
         data.dailyGoalHours is number &&
         data.dailyGoalHours >= 1 &&
         data.dailyGoalHours <= 16 &&
@@ -108,6 +128,18 @@ service cloud.firestore {
         data.weeklyDigest is bool &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameReservation(data, username) {
+      return data.keys().hasAll(['uid', 'username', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'username', 'createdAt']) &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.username is string &&
+        isValidUsername(data.username) &&
+        data.username == username &&
+        data.createdAt is timestamp;
     }
 
     function isValidTask(data) {
@@ -202,6 +234,27 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    // --- Collection: /usernames/{username} (Global Unique Username Registry) ---
+    match /usernames/{username} {
+      // Allow single-document lookup by verified users to check username availability (no list/scraping)
+      allow get: if isVerifiedUser() && isValidUsername(username);
+      allow list: if false;
+
+      // Atomic unique claim: only succeeds if username does not yet exist
+      allow create: if isVerifiedUser() &&
+        isValidUsername(username) &&
+        !exists(/databases/$(database)/documents/usernames/$(username)) &&
+        isValidUsernameReservation(incoming(), username) &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      // Only the owning user can release their own username when switching
+      allow delete: if isVerifiedUser() &&
+        isValidUsername(username) &&
+        existing().uid == request.auth.uid;
+    }
+
     // --- Collection: /users/{userId} (Private Account & PII strictly owner-only) ---
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
@@ -221,13 +274,21 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          // Action: Update academic profile and study preferences
+          // Action: Update academic profile, identity details, and study preferences
           incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName',
             'photoURL',
+            'username',
             'handle',
+            'phoneNumber',
+            'showPhonePublicly',
+            'bio',
             'major',
             'institution',
+            'location',
+            'website',
+            'studyInterests',
+            'publicDossier',
             'dailyGoalHours',
             'defaultFocusMinutes',
             'defaultBreakMinutes',

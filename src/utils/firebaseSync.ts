@@ -1,4 +1,4 @@
-import { User } from 'firebase/auth';
+import { updateProfile, User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -7,6 +7,7 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -18,6 +19,7 @@ import { AcademicTask, FocusSessionLog, TaskStatus, UserPreferences } from '../t
 const VALID_PRIORITIES = new Set(['high', 'medium', 'low']);
 const VALID_STATUSES = new Set(['todo', 'in-progress', 'done']);
 const VALID_DAYS = new Set(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+const USERNAME_REGEX = /^[a-z0-9_]{3,24}$/;
 
 function clampString(val: unknown, fallback: string, minLen: number, maxLen: number): string {
   const trimmed = typeof val === 'string' ? val.trim() : '';
@@ -25,9 +27,26 @@ function clampString(val: unknown, fallback: string, minLen: number, maxLen: num
   return safe.slice(0, maxLen);
 }
 
+function clampOptionalString(val: unknown, maxLen: number): string {
+  return typeof val === 'string' ? val.trim().slice(0, maxLen) : '';
+}
+
 function clampNumber(val: unknown, fallback: number, min: number, max: number): number {
   const num = typeof val === 'number' && Number.isFinite(val) ? val : fallback;
   return Math.max(min, Math.min(max, num));
+}
+
+export function normalizeUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^@+/, '')
+    .replace(/[^a-z0-9_]/g, '')
+    .slice(0, 24);
+}
+
+export function isValidUsernameFormat(raw: string): boolean {
+  return USERNAME_REGEX.test(normalizeUsername(raw));
 }
 
 export function sanitizeDocId(rawId: string, prefix: string): string {
@@ -40,9 +59,17 @@ export interface CloudUserProfileDoc {
   email: string;
   displayName: string;
   photoURL: string;
+  username: string;
   handle: string;
+  phoneNumber: string;
+  showPhonePublicly: boolean;
+  bio: string;
   major: string;
   institution: string;
+  location: string;
+  website: string;
+  studyInterests: string;
+  publicDossier: boolean;
   dailyGoalHours: number;
   defaultFocusMinutes: number;
   defaultBreakMinutes: number;
@@ -52,18 +79,30 @@ export interface CloudUserProfileDoc {
 }
 
 function buildSanitizedProfilePayload(user: User, prefs: UserPreferences): CloudUserProfileDoc {
-  const defaultHandle = user.email
-    ? `@${user.email.split('@')[0].replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32)}`
-    : '@focusx_student';
+  const normalizedUser = normalizeUsername(prefs.username || '');
+  const validUsername = isValidUsernameFormat(normalizedUser) ? normalizedUser : '';
+  const defaultHandle = validUsername
+    ? `@${validUsername}`
+    : user.email
+      ? `@${user.email.split('@')[0].replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32)}`
+      : '@focusx_student';
 
   return {
     uid: sanitizeDocId(user.uid, 'user'),
     email: clampString(user.email, 'user@focusx.app', 3, 254),
     displayName: clampString(prefs.studentName || user.displayName, 'FocusX Scholar', 1, 80),
     photoURL: typeof user.photoURL === 'string' ? user.photoURL.slice(0, 500) : '',
-    handle: clampString(prefs.handle, defaultHandle, 1, 40),
+    username: validUsername,
+    handle: clampString(validUsername ? `@${validUsername}` : prefs.handle, defaultHandle, 1, 40),
+    phoneNumber: clampOptionalString(prefs.phoneNumber, 24),
+    showPhonePublicly: Boolean(prefs.showPhonePublicly),
+    bio: clampOptionalString(prefs.bio, 260),
     major: clampString(prefs.major, 'Independent Study', 1, 80),
     institution: clampString(prefs.institution, 'FocusX Workspace', 1, 100),
+    location: clampOptionalString(prefs.location, 80),
+    website: clampOptionalString(prefs.website, 200),
+    studyInterests: clampOptionalString(prefs.studyInterests, 160),
+    publicDossier: prefs.publicDossier !== false,
     dailyGoalHours: clampNumber(prefs.dailyGoalHours, 5, 1, 16),
     defaultFocusMinutes: clampNumber(prefs.defaultFocusMinutes, 25, 5, 120),
     defaultBreakMinutes: clampNumber(prefs.defaultBreakMinutes, 5, 1, 60),
@@ -71,6 +110,31 @@ function buildSanitizedProfilePayload(user: User, prefs: UserPreferences): Cloud
     autoSyncOcr: Boolean(prefs.autoSyncOcr),
     weeklyDigest: Boolean(prefs.weeklyDigest),
   };
+}
+
+export type UsernameAvailability = 'idle' | 'invalid' | 'checking' | 'available' | 'owned' | 'taken';
+
+/**
+ * Checks whether a normalized lowercase username is free or already owned by the current user.
+ */
+export async function checkUsernameAvailability(
+  rawUsername: string,
+  currentUid?: string | null
+): Promise<UsernameAvailability> {
+  const normalized = normalizeUsername(rawUsername);
+  if (!normalized) return 'idle';
+  if (!USERNAME_REGEX.test(normalized)) return 'invalid';
+
+  try {
+    const snap = await getDoc(doc(db, 'usernames', normalized));
+    if (!snap.exists()) return 'available';
+    const data = snap.data() as { uid?: string };
+    if (currentUid && data.uid === currentUid) return 'owned';
+    return 'taken';
+  } catch {
+    // If unauthenticated or temporarily offline, fall back to format-valid state
+    return 'idle';
+  }
 }
 
 export async function ensureAndLoadUserProfile(
@@ -83,12 +147,26 @@ export async function ensureAndLoadUserProfile(
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data() as Partial<CloudUserProfileDoc>;
+      const resolvedUsername = typeof data.username === 'string' ? data.username : fallbackPrefs.username;
       const merged: UserPreferences = {
         ...fallbackPrefs,
         studentName: data.displayName || user.displayName || fallbackPrefs.studentName,
-        handle: data.handle || fallbackPrefs.handle,
+        username: resolvedUsername,
+        handle: resolvedUsername ? `@${resolvedUsername}` : data.handle || fallbackPrefs.handle,
+        phoneNumber: typeof data.phoneNumber === 'string' ? data.phoneNumber : fallbackPrefs.phoneNumber,
+        showPhonePublicly:
+          typeof data.showPhonePublicly === 'boolean'
+            ? data.showPhonePublicly
+            : fallbackPrefs.showPhonePublicly,
+        bio: typeof data.bio === 'string' ? data.bio : fallbackPrefs.bio,
         major: data.major || fallbackPrefs.major,
         institution: data.institution || fallbackPrefs.institution,
+        location: typeof data.location === 'string' ? data.location : fallbackPrefs.location,
+        website: typeof data.website === 'string' ? data.website : fallbackPrefs.website,
+        studyInterests:
+          typeof data.studyInterests === 'string' ? data.studyInterests : fallbackPrefs.studyInterests,
+        publicDossier:
+          typeof data.publicDossier === 'boolean' ? data.publicDossier : fallbackPrefs.publicDossier,
         dailyGoalHours: typeof data.dailyGoalHours === 'number' ? data.dailyGoalHours : fallbackPrefs.dailyGoalHours,
         defaultFocusMinutes:
           typeof data.defaultFocusMinutes === 'number'
@@ -127,27 +205,121 @@ export async function ensureAndLoadUserProfile(
   }
 }
 
-export async function saveUserProfileToCloud(user: User, prefs: UserPreferences): Promise<void> {
-  const path = `users/${user.uid}`;
-  const ref = doc(db, 'users', user.uid);
-  const payload = buildSanitizedProfilePayload(user, prefs);
+export interface SaveProfileResult {
+  ok: boolean;
+  reason?: 'username-taken' | 'invalid-username' | 'error';
+  savedUsername?: string;
+}
+
+/**
+ * Atomically reserves/updates the user's unique username in /usernames/{username}
+ * and saves their complete FocusX profile in /users/{userId}.
+ */
+export async function saveUserProfileToCloud(
+  user: User,
+  prefs: UserPreferences
+): Promise<SaveProfileResult> {
+  const rawUsername = prefs.username.trim();
+  const desiredUsername = normalizeUsername(rawUsername);
+
+  if (rawUsername.length > 0 && !USERNAME_REGEX.test(desiredUsername)) {
+    return { ok: false, reason: 'invalid-username' };
+  }
+
+  const userRef = doc(db, 'users', user.uid);
+  const payload = buildSanitizedProfilePayload(user, {
+    ...prefs,
+    username: desiredUsername,
+    handle: desiredUsername ? `@${desiredUsername}` : prefs.handle,
+  });
+
   try {
-    await updateDoc(ref, {
-      displayName: payload.displayName,
-      photoURL: payload.photoURL,
-      handle: payload.handle,
-      major: payload.major,
-      institution: payload.institution,
-      dailyGoalHours: payload.dailyGoalHours,
-      defaultFocusMinutes: payload.defaultFocusMinutes,
-      defaultBreakMinutes: payload.defaultBreakMinutes,
-      readingGoalBooks: payload.readingGoalBooks,
-      autoSyncOcr: payload.autoSyncOcr,
-      weeklyDigest: payload.weeklyDigest,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const userSnap = await tx.get(userRef);
+      const existingData = userSnap.exists() ? (userSnap.data() as Partial<CloudUserProfileDoc>) : null;
+      const previousUsername =
+        existingData && typeof existingData.username === 'string'
+          ? normalizeUsername(existingData.username)
+          : '';
+
+      if (desiredUsername && desiredUsername !== previousUsername) {
+        const nextUsernameRef = doc(db, 'usernames', desiredUsername);
+        const nextUsernameSnap = await tx.get(nextUsernameRef);
+        if (nextUsernameSnap.exists()) {
+          const holder = nextUsernameSnap.data() as { uid?: string };
+          if (holder.uid !== user.uid) {
+            throw new Error('USERNAME_TAKEN');
+          }
+        } else {
+          tx.set(nextUsernameRef, {
+            uid: user.uid,
+            username: desiredUsername,
+            createdAt: serverTimestamp(),
+          });
+        }
+
+        if (previousUsername && USERNAME_REGEX.test(previousUsername)) {
+          const prevUsernameRef = doc(db, 'usernames', previousUsername);
+          const prevSnap = await tx.get(prevUsernameRef);
+          if (prevSnap.exists() && (prevSnap.data() as { uid?: string }).uid === user.uid) {
+            tx.delete(prevUsernameRef);
+          }
+        }
+      } else if (!desiredUsername && previousUsername && USERNAME_REGEX.test(previousUsername)) {
+        const prevUsernameRef = doc(db, 'usernames', previousUsername);
+        const prevSnap = await tx.get(prevUsernameRef);
+        if (prevSnap.exists() && (prevSnap.data() as { uid?: string }).uid === user.uid) {
+          tx.delete(prevUsernameRef);
+        }
+      }
+
+      if (userSnap.exists()) {
+        tx.update(userRef, {
+          displayName: payload.displayName,
+          photoURL: payload.photoURL,
+          username: payload.username,
+          handle: payload.handle,
+          phoneNumber: payload.phoneNumber,
+          showPhonePublicly: payload.showPhonePublicly,
+          bio: payload.bio,
+          major: payload.major,
+          institution: payload.institution,
+          location: payload.location,
+          website: payload.website,
+          studyInterests: payload.studyInterests,
+          publicDossier: payload.publicDossier,
+          dailyGoalHours: payload.dailyGoalHours,
+          defaultFocusMinutes: payload.defaultFocusMinutes,
+          defaultBreakMinutes: payload.defaultBreakMinutes,
+          readingGoalBooks: payload.readingGoalBooks,
+          autoSyncOcr: payload.autoSyncOcr,
+          weeklyDigest: payload.weeklyDigest,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(userRef, {
+          ...payload,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+
+    if (payload.displayName && user.displayName !== payload.displayName) {
+      try {
+        await updateProfile(user, { displayName: payload.displayName });
+      } catch {
+        // Non-blocking Auth profile displayName sync
+      }
+    }
+
+    return { ok: true, savedUsername: desiredUsername };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'USERNAME_TAKEN') {
+      return { ok: false, reason: 'username-taken' };
+    }
+    console.error('Failed to save profile to Firestore:', err);
+    return { ok: false, reason: 'error' };
   }
 }
 
