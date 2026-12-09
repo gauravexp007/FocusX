@@ -64,11 +64,25 @@ import {
   ensureAndLoadUserProfile,
   loadCloudFocusLogs,
   loadCloudTasks,
+  normalizeUsername,
   SaveProfileResult,
   saveUserProfileToCloud,
   updateCloudTaskBlocks,
   updateCloudTaskStatus,
 } from './utils/firebaseSync';
+import {
+  deleteTaskFromRTDB,
+  loadUserWorkspaceFromRTDB,
+  saveArtifactToRTDB,
+  saveBookToRTDB,
+  saveFocusLogToRTDB,
+  saveGameScoresToRTDB,
+  saveHighlightToRTDB,
+  saveNoteToRTDB,
+  saveProfileToRTDB,
+  saveTaskToRTDB,
+  uploadUserFileToFirebase,
+} from './utils/realtimeDbSync';
 
 function usePersistentState<T>(key: string, initialValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [state, setState] = useState<T>(() => {
@@ -125,6 +139,7 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [isDark, setIsDark] = usePersistentState<boolean>('focusx_theme_dark', false);
   const syncedUidRef = useRef<string | null>(null);
+  const rtdbSyncedUidRef = useRef<string | null>(null);
 
   // Persisted FocusX Workspace State
   const [preferences, setPreferences] = usePersistentState<UserPreferences>('focusx_prefs', INITIAL_PREFERENCES);
@@ -237,11 +252,12 @@ export default function App() {
     ambientAudio.setVolume(vol);
   }, []);
 
-  // Hydrate Firebase Firestore data once per verified user session
+  // Hydrate Firebase Realtime Database + Firestore data once per authenticated session
   useEffect(() => {
     if (!authReady) return;
     if (!user) {
       syncedUidRef.current = null;
+      rtdbSyncedUidRef.current = null;
       return;
     }
 
@@ -252,32 +268,70 @@ export default function App() {
       }));
     }
 
-    if (!user.emailVerified) return;
-    if (syncedUidRef.current === user.uid) return;
-    syncedUidRef.current = user.uid;
-
     let cancelled = false;
-    (async () => {
-      try {
-        const [cloudProfile, cloudTasks, cloudLogs] = await Promise.all([
-          ensureAndLoadUserProfile(user, preferences),
-          loadCloudTasks(user.uid),
-          loadCloudFocusLogs(user.uid),
-        ]);
-        if (cancelled) return;
-        if (cloudProfile) {
-          setPreferences((prev) => ({ ...prev, ...cloudProfile }));
+
+    // 1. Hydrate full workspace from Firebase Realtime Database for any signed-in user
+    if (rtdbSyncedUidRef.current !== user.uid) {
+      rtdbSyncedUidRef.current = user.uid;
+      (async () => {
+        try {
+          const rtdbData = await loadUserWorkspaceFromRTDB(user.uid);
+          if (cancelled || !rtdbData) return;
+          if (rtdbData.profile) {
+            setPreferences((prev) => ({ ...prev, ...rtdbData.profile }));
+          }
+          if (rtdbData.tasks && rtdbData.tasks.length > 0) {
+            setTasks(rtdbData.tasks);
+          }
+          if (rtdbData.focusLogs && rtdbData.focusLogs.length > 0) {
+            setFocusLogs(rtdbData.focusLogs);
+          }
+          if (rtdbData.books && rtdbData.books.length > 0) {
+            setBooks(rtdbData.books);
+          }
+          if (rtdbData.highlights && rtdbData.highlights.length > 0) {
+            setHighlights(rtdbData.highlights);
+          }
+          if (rtdbData.notes && rtdbData.notes.length > 0) {
+            setNotes(rtdbData.notes);
+          }
+          if (rtdbData.artifacts && rtdbData.artifacts.length > 0) {
+            setArtifacts(rtdbData.artifacts);
+          }
+          if (rtdbData.gameScores) {
+            setGameScores((prev) => ({ ...prev, ...rtdbData.gameScores }));
+          }
+        } catch (err) {
+          console.warn('Realtime Database hydration skipped:', err);
         }
-        if (cloudTasks.length > 0) {
-          setTasks(cloudTasks);
+      })();
+    }
+
+    // 2. Hydrate Firestore records for verified accounts
+    if (user.emailVerified && syncedUidRef.current !== user.uid) {
+      syncedUidRef.current = user.uid;
+      (async () => {
+        try {
+          const [cloudProfile, cloudTasks, cloudLogs] = await Promise.all([
+            ensureAndLoadUserProfile(user, preferences),
+            loadCloudTasks(user.uid),
+            loadCloudFocusLogs(user.uid),
+          ]);
+          if (cancelled) return;
+          if (cloudProfile) {
+            setPreferences((prev) => ({ ...prev, ...cloudProfile }));
+          }
+          if (cloudTasks.length > 0) {
+            setTasks(cloudTasks);
+          }
+          if (cloudLogs.length > 0) {
+            setFocusLogs(cloudLogs);
+          }
+        } catch (err) {
+          console.error('Firebase sync error:', err);
         }
-        if (cloudLogs.length > 0) {
-          setFocusLogs(cloudLogs);
-        }
-      } catch (err) {
-        console.error('Firebase sync error:', err);
-      }
-    })();
+      })();
+    }
 
     return () => {
       cancelled = true;
@@ -300,17 +354,24 @@ export default function App() {
       };
       setFocusLogs((prev) => [newLog, ...prev]);
 
-      if (user && user.emailVerified) {
-        void createCloudFocusLog(user.uid, newLog).catch(() => {});
+      if (user) {
+        void saveFocusLogToRTDB(user.uid, newLog);
+        if (user.emailVerified) {
+          void createCloudFocusLog(user.uid, newLog).catch(() => {});
+        }
       }
 
       if (linkedTask) {
         const nextBlocks = Math.min(linkedTask.estimatedBlocks + 2, linkedTask.completedBlocks + 1);
+        const updatedTask: AcademicTask = { ...linkedTask, completedBlocks: nextBlocks };
         setTasks((prev) =>
-          prev.map((t) => (t.id === linkedTask.id ? { ...t, completedBlocks: nextBlocks } : t))
+          prev.map((t) => (t.id === linkedTask.id ? updatedTask : t))
         );
-        if (user && user.emailVerified) {
-          void updateCloudTaskBlocks(user.uid, linkedTask.id, nextBlocks).catch(() => {});
+        if (user) {
+          void saveTaskToRTDB(user.uid, updatedTask);
+          if (user.emailVerified) {
+            void updateCloudTaskBlocks(user.uid, linkedTask.id, nextBlocks).catch(() => {});
+          }
         }
       }
       showToast(`Logged ${mins} min focus session in ${timerSubject}.`);
@@ -470,31 +531,48 @@ export default function App() {
     setTasks((prev) =>
       prev.map((t) => (t.id === id ? { ...t, status: nextStatus } : t))
     );
-    if (user && user.emailVerified) {
-      void updateCloudTaskStatus(user.uid, id, nextStatus).catch(() => {});
+    if (user) {
+      if (existing) {
+        void saveTaskToRTDB(user.uid, { ...existing, status: nextStatus });
+      }
+      if (user.emailVerified) {
+        void updateCloudTaskStatus(user.uid, id, nextStatus).catch(() => {});
+      }
     }
   };
 
   const handleUpdateTaskStatus = (id: string, status: TaskStatus) => {
+    const existing = tasks.find((t) => t.id === id);
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));
-    if (user && user.emailVerified) {
-      void updateCloudTaskStatus(user.uid, id, status).catch(() => {});
+    if (user) {
+      if (existing) {
+        void saveTaskToRTDB(user.uid, { ...existing, status });
+      }
+      if (user.emailVerified) {
+        void updateCloudTaskStatus(user.uid, id, status).catch(() => {});
+      }
     }
   };
 
   const handleAddTask = (newTask: Omit<AcademicTask, 'id'>) => {
     const created: AcademicTask = { ...newTask, id: `task-${Date.now()}` };
     setTasks((prev) => [created, ...prev]);
-    if (user && user.emailVerified) {
-      void createCloudTask(user.uid, created).catch(() => {});
+    if (user) {
+      void saveTaskToRTDB(user.uid, created);
+      if (user.emailVerified) {
+        void createCloudTask(user.uid, created).catch(() => {});
+      }
     }
     showToast(`Added "${newTask.title}" to your task list.`);
   };
 
   const handleDeleteTask = (id: string) => {
     setTasks((prev) => prev.filter((t) => t.id !== id));
-    if (user && user.emailVerified) {
-      void deleteCloudTask(user.uid, id).catch(() => {});
+    if (user) {
+      void deleteTaskFromRTDB(user.uid, id);
+      if (user.emailVerified) {
+        void deleteCloudTask(user.uid, id).catch(() => {});
+      }
     }
     showToast('Task removed.');
   };
@@ -506,27 +584,42 @@ export default function App() {
         setPreferences(overridePrefs);
       }
 
-      if (user && user.emailVerified) {
-        const result = await saveUserProfileToCloud(user, targetPrefs);
-        if (!result.ok) {
-          if (result.reason === 'username-taken') {
-            showToast('That username is already taken. Please pick another.');
-          } else if (result.reason === 'invalid-username') {
-            showToast('Username must be 3–24 lowercase letters, numbers, or underscores.');
-          } else {
-            showToast('Saved locally. Cloud sync will retry shortly.');
-          }
-          return result;
+      if (user) {
+        const cleanedUsername = normalizeUsername(targetPrefs.username || '');
+        const rtdbResult = await saveProfileToRTDB(user, targetPrefs, preferences.username);
+        if (!rtdbResult.ok && rtdbResult.reason === 'username-taken') {
+          showToast('That username is already taken. Please pick another.');
+          return { ok: false, reason: 'username-taken' };
         }
-        if (result.savedUsername) {
+
+        if (user.emailVerified) {
+          const cloudResult = await saveUserProfileToCloud(user, targetPrefs);
+          if (!cloudResult.ok) {
+            if (cloudResult.reason === 'username-taken') {
+              showToast('That username is already taken. Please pick another.');
+              return cloudResult;
+            }
+            if (cloudResult.reason === 'invalid-username') {
+              showToast('Username must be 3–24 lowercase letters, numbers, or underscores.');
+              return cloudResult;
+            }
+            if (!rtdbResult.ok) {
+              showToast('Saved locally. Cloud sync will retry shortly.');
+              return cloudResult;
+            }
+          }
+        }
+
+        if (cleanedUsername) {
           setPreferences((prev) => ({
             ...prev,
-            username: result.savedUsername || prev.username,
-            handle: `@${result.savedUsername}`,
+            username: cleanedUsername,
+            handle: `@${cleanedUsername}`,
           }));
         }
-        showToast('Saved and synced your FocusX profile to Firebase Cloud.');
-        return result;
+
+        showToast('Saved and synced your FocusX profile to Firebase Database.');
+        return { ok: true, savedUsername: cleanedUsername || undefined };
       }
 
       showToast('FocusX profile saved locally.');
@@ -566,42 +659,50 @@ export default function App() {
   };
 
   const handleLogPages = (bookId: string, delta: number) => {
-    setBooks((prev) =>
-      prev.map((b) => {
-        if (b.id !== bookId) return b;
-        const nextPage = Math.min(b.totalPages, b.currentPage + delta);
-        const completedNow = nextPage >= b.totalPages;
-        showToast(
-          completedNow
-            ? `Finished "${b.title}"! Moved to Finished shelf.`
-            : `Logged +${delta} pages in "${b.title}" (${nextPage}/${b.totalPages}).`
-        );
-        return {
-          ...b,
-          currentPage: nextPage,
-          shelf: completedNow ? 'finished' : b.shelf,
-          lastRead: 'Just now',
-        };
-      })
+    const target = books.find((b) => b.id === bookId);
+    if (!target) return;
+    const nextPage = Math.min(target.totalPages, target.currentPage + delta);
+    const completedNow = nextPage >= target.totalPages;
+    const updatedBook: BookItem = {
+      ...target,
+      currentPage: nextPage,
+      shelf: completedNow ? 'finished' : target.shelf,
+      lastRead: 'Just now',
+    };
+    setBooks((prev) => prev.map((b) => (b.id === bookId ? updatedBook : b)));
+    if (user) {
+      void saveBookToRTDB(user.uid, updatedBook);
+    }
+    showToast(
+      completedNow
+        ? `Finished "${target.title}"! Moved to Finished shelf.`
+        : `Logged +${delta} pages in "${target.title}" (${nextPage}/${target.totalPages}).`
     );
   };
 
   const handleChangeBookShelf = (bookId: string, shelf: BookShelf) => {
-    setBooks((prev) =>
-      prev.map((b) =>
-        b.id === bookId
-          ? { ...b, shelf, currentPage: shelf === 'finished' ? b.totalPages : b.currentPage }
-          : b
-      )
-    );
+    const target = books.find((b) => b.id === bookId);
+    if (!target) return;
+    const updatedBook: BookItem = {
+      ...target,
+      shelf,
+      currentPage: shelf === 'finished' ? target.totalPages : target.currentPage,
+    };
+    setBooks((prev) => prev.map((b) => (b.id === bookId ? updatedBook : b)));
+    if (user) {
+      void saveBookToRTDB(user.uid, updatedBook);
+    }
   };
 
   const handleAddBook = useCallback(
     (newBook: BookItem) => {
       setBooks((prev) => [newBook, ...prev]);
+      if (user) {
+        void saveBookToRTDB(user.uid, newBook);
+      }
       showToast(`Added "${newBook.title}" to your bookshelf.`);
     },
-    [setBooks, showToast]
+    [setBooks, showToast, user]
   );
 
   const handleSyncBookState = useCallback(
@@ -619,21 +720,29 @@ export default function App() {
             (b.bookmarkedPages?.length || 0) === patch.bookmarkedPages.length &&
             patch.bookmarkedPages.every((p, idx) => b.bookmarkedPages?.[idx] === p);
           if (samePage && sameRibbon && sameBm) return b;
-          return {
+          const updatedBook: BookItem = {
             ...b,
             currentPage: nextPage,
             bookmarkedPages: patch.bookmarkedPages,
             ribbonColor: patch.ribbonColor ?? b.ribbonColor,
             lastRead: 'Just now',
           };
+          if (user) {
+            void saveBookToRTDB(user.uid, updatedBook);
+          }
+          return updatedBook;
         })
       );
     },
-    [setBooks]
+    [setBooks, user]
   );
 
   const handleAddHighlight = (newHl: Omit<BookHighlight, 'id'>) => {
-    setHighlights((prev) => [{ ...newHl, id: `hl-${Date.now()}` }, ...prev]);
+    const created: BookHighlight = { ...newHl, id: `hl-${Date.now()}` };
+    setHighlights((prev) => [created, ...prev]);
+    if (user) {
+      void saveHighlightToRTDB(user.uid, created);
+    }
     showToast('Highlight saved to reading notes.');
   };
 
@@ -648,28 +757,45 @@ export default function App() {
   };
 
   const handleToggleSaveNote = (noteId: string) => {
-    setNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, saved: !n.saved } : n)));
+    const target = notes.find((n) => n.id === noteId);
+    if (!target) return;
+    const updated: StudyNote = { ...target, saved: !target.saved };
+    setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
+    if (user) {
+      void saveNoteToRTDB(user.uid, updated);
+    }
   };
 
   const handleToggleUpvoteNote = (noteId: string) => {
-    setNotes((prev) =>
-      prev.map((n) =>
-        n.id === noteId
-          ? { ...n, upvoted: !n.upvoted, upvotes: n.upvoted ? n.upvotes - 1 : n.upvotes + 1 }
-          : n
-      )
-    );
+    const target = notes.find((n) => n.id === noteId);
+    if (!target) return;
+    const updated: StudyNote = {
+      ...target,
+      upvoted: !target.upvoted,
+      upvotes: target.upvoted ? target.upvotes - 1 : target.upvotes + 1,
+    };
+    setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
+    if (user) {
+      void saveNoteToRTDB(user.uid, updated);
+    }
   };
 
   const handleIncrementNoteDownload = (noteId: string) => {
-    setNotes((prev) =>
-      prev.map((n) => (n.id === noteId ? { ...n, downloads: n.downloads + 1 } : n))
-    );
+    const target = notes.find((n) => n.id === noteId);
+    if (!target) return;
+    const updated: StudyNote = { ...target, downloads: target.downloads + 1 };
+    setNotes((prev) => prev.map((n) => (n.id === noteId ? updated : n)));
+    if (user) {
+      void saveNoteToRTDB(user.uid, updated);
+    }
   };
 
   const handleAddNote = (newNote: Omit<StudyNote, 'id'>): StudyNote => {
     const created: StudyNote = { ...newNote, id: `note-${Date.now()}` };
     setNotes((prev) => [created, ...prev]);
+    if (user) {
+      void saveNoteToRTDB(user.uid, created);
+    }
     showToast(`Published "${newNote.title}" — shareable link ready!`);
     return created;
   };
@@ -705,8 +831,35 @@ export default function App() {
       freestyleStrokes: hwFreestyleStrokes,
     };
     setArtifacts((prev) => [newArt, ...prev.slice(0, 7)]);
+    if (user) {
+      void saveArtifactToRTDB(user.uid, newArt);
+    }
     showToast(`Saved "${title}" to your FocusX Handwriting Studio sheets.`);
   };
+
+  const handleUpdateGameScores: React.Dispatch<React.SetStateAction<GameScores>> = useCallback(
+    (updater) => {
+      setGameScores((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        if (user) {
+          void saveGameScoresToRTDB(user.uid, next);
+        }
+        return next;
+      });
+    },
+    [setGameScores, user]
+  );
+
+  const handleUploadFileToCloud = useCallback(
+    async (file: File, category: 'book' | 'note', relatedItemId: string) => {
+      if (!user) return;
+      const rec = await uploadUserFileToFirebase(user.uid, file, category, relatedItemId);
+      if (rec?.downloadURL) {
+        showToast(`Uploaded "${file.name}" to Firebase Cloud.`);
+      }
+    },
+    [showToast, user]
+  );
 
   const handleResetAllData = () => {
     setPreferences(INITIAL_PREFERENCES);
@@ -1000,6 +1153,9 @@ export default function App() {
                     onSyncBookState={handleSyncBookState}
                     onAddHighlight={handleAddHighlight}
                     onStartReadingSession={handleStartReadingSession}
+                    onFileUploaded={(file, bookId) =>
+                      void handleUploadFileToCloud(file, 'book', bookId)
+                    }
                     onNotify={showToast}
                   />
                 )}
@@ -1015,6 +1171,9 @@ export default function App() {
                     onIncrementDownload={handleIncrementNoteDownload}
                     onAddNote={handleAddNote}
                     onSendToHandwriting={handleSendNoteToHandwriting}
+                    onFileUploaded={(file, noteId) =>
+                      void handleUploadFileToCloud(file, 'note', noteId)
+                    }
                     onNotify={showToast}
                   />
                 )}
@@ -1041,7 +1200,7 @@ export default function App() {
                 {activeSection === 'games' && (
                   <BrainGamesSection
                     scores={gameScores}
-                    onUpdateScores={setGameScores}
+                    onUpdateScores={handleUpdateGameScores}
                     onNotify={showToast}
                   />
                 )}

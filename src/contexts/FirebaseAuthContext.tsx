@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  getAdditionalUserInfo,
   onAuthStateChanged,
   sendEmailVerification,
   signInWithEmailAndPassword,
@@ -10,6 +11,7 @@ import {
   User,
 } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
+import { recordAuthEventInRTDB } from '../utils/realtimeDbSync';
 
 interface FirebaseAuthContextValue {
   user: User | null;
@@ -73,6 +75,8 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setAuthError(null);
     try {
       const result = await signInWithPopup(auth, googleProvider);
+      const isNew = Boolean(getAdditionalUserInfo(result)?.isNewUser);
+      void recordAuthEventInRTDB(result.user, isNew ? 'signup' : 'login', 'google');
       return result.user;
     } catch (err: unknown) {
       const code =
@@ -95,6 +99,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       setAuthError(null);
       try {
         const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+        void recordAuthEventInRTDB(result.user, 'login', 'email');
         return result.user;
       } catch (err: unknown) {
         setAuthError(formatAuthError(err, 'Unable to log in with email right now.'));
@@ -116,6 +121,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (trimmedName) {
           await updateProfile(result.user, { displayName: trimmedName });
         }
+        void recordAuthEventInRTDB(result.user, 'signup', 'email', trimmedName);
         try {
           await sendEmailVerification(result.user);
         } catch {
@@ -145,6 +151,15 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   const signOutAccount = useCallback(async () => {
     setAuthError(null);
+    const current = auth.currentUser;
+    if (current) {
+      const provider: 'google' | 'email' = current.providerData.some(
+        (p) => p.providerId === 'google.com'
+      )
+        ? 'google'
+        : 'email';
+      await recordAuthEventInRTDB(current, 'logout', provider);
+    }
     await signOut(auth);
   }, []);
 

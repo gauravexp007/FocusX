@@ -1,16 +1,27 @@
 import { initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported as isAnalyticsSupported } from 'firebase/analytics';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import { getDatabase } from 'firebase/database';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const resolvedConfig = {
   ...firebaseConfig,
+  apiKey: firebaseConfig.apiKey || 'AIzaSyCCMWicyRcSodxr4bjpePTnq1ANEcQMTvc',
+  authDomain: firebaseConfig.authDomain || 'focusx-6ff09.firebaseapp.com',
+  databaseURL: 'https://focusx-6ff09-default-rtdb.firebaseio.com',
+  projectId: firebaseConfig.projectId || 'focusx-6ff09',
+  storageBucket: firebaseConfig.storageBucket || 'focusx-6ff09.firebasestorage.app',
+  messagingSenderId: firebaseConfig.messagingSenderId || '833069090399',
+  appId: firebaseConfig.appId || '1:833069090399:web:9e6e409bd110c72a307dea',
   measurementId: firebaseConfig.measurementId || 'G-YJSDRS36HX',
 };
 
 export const app = initializeApp(resolvedConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const rtdb = getDatabase(app, resolvedConfig.databaseURL);
+export const storage = getStorage(app, `gs://${resolvedConfig.storageBucket}`);
 export const auth = getAuth(app);
 
 export const googleProvider = new GoogleAuthProvider();

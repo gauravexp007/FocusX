@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { AcademicTask, FocusSessionLog, TaskStatus, UserPreferences } from '../types';
+import { checkUsernameInRTDB } from './realtimeDbSync';
 
 const VALID_PRIORITIES = new Set(['high', 'medium', 'low']);
 const VALID_STATUSES = new Set(['todo', 'in-progress', 'done']);
@@ -125,16 +126,25 @@ export async function checkUsernameAvailability(
   if (!normalized) return 'idle';
   if (!USERNAME_REGEX.test(normalized)) return 'invalid';
 
-  try {
-    const snap = await getDoc(doc(db, 'usernames', normalized));
-    if (!snap.exists()) return 'available';
-    const data = snap.data() as { uid?: string };
-    if (currentUid && data.uid === currentUid) return 'owned';
-    return 'taken';
-  } catch {
-    // If unauthenticated or temporarily offline, fall back to format-valid state
-    return 'idle';
-  }
+  const [firestoreStatus, rtdbStatus] = await Promise.all([
+    (async (): Promise<UsernameAvailability> => {
+      try {
+        const snap = await getDoc(doc(db, 'usernames', normalized));
+        if (!snap.exists()) return 'available';
+        const data = snap.data() as { uid?: string };
+        if (currentUid && data.uid === currentUid) return 'owned';
+        return 'taken';
+      } catch {
+        return 'idle';
+      }
+    })(),
+    checkUsernameInRTDB(normalized, currentUid),
+  ]);
+
+  if (firestoreStatus === 'taken' || rtdbStatus === 'taken') return 'taken';
+  if (firestoreStatus === 'owned' || rtdbStatus === 'owned') return 'owned';
+  if (firestoreStatus === 'available' || rtdbStatus === 'available') return 'available';
+  return 'idle';
 }
 
 export async function ensureAndLoadUserProfile(

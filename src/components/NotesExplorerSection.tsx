@@ -45,6 +45,7 @@ interface NotesExplorerSectionProps {
   onIncrementDownload: (noteId: string) => void;
   onAddNote: (note: Omit<StudyNote, 'id'>) => StudyNote;
   onSendToHandwriting: (note: StudyNote) => void;
+  onFileUploaded?: (file: File, noteId: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -67,6 +68,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   onIncrementDownload,
   onAddNote,
   onSendToHandwriting,
+  onFileUploaded,
   onNotify,
 }) => {
   const [selectedField, setSelectedField] = useState<'All' | NoteField>('All');
@@ -85,6 +87,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   const [newField, setNewField] = useState<NoteField>('STEM');
   const [newFormat, setNewFormat] = useState<NoteFormat>('Cornell Format');
   const [newContent, setNewContent] = useState('');
+  const [importedFile, setImportedFile] = useState<File | null>(null);
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -151,6 +154,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setImportedFile(file);
     const reader = new FileReader();
     reader.onload = () => {
       const text = typeof reader.result === 'string' ? reader.result : '';
@@ -191,6 +195,10 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
       previewVariant: previewMap[newField],
       content: newContent.trim(),
     });
+    if (importedFile) {
+      onFileUploaded?.(importedFile, created.id);
+      setImportedFile(null);
+    }
     setNewTitle('');
     setNewSubtitle('');
     setNewContent('');

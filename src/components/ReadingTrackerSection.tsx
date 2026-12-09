@@ -48,6 +48,7 @@ interface ReadingTrackerSectionProps {
   ) => void;
   onAddHighlight: (hl: Omit<BookHighlight, 'id'>) => void;
   onStartReadingSession: (bookTitle: string) => void;
+  onFileUploaded?: (file: File, bookId: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -169,6 +170,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
   onSyncBookState,
   onAddHighlight,
   onStartReadingSession,
+  onFileUploaded,
   onNotify,
 }) => {
   const [activeShelf, setActiveShelf] = useState<BookShelf>('reading');
@@ -365,6 +367,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
         };
 
         onAddBook(newBook);
+        onFileUploaded?.(file, bookId);
         setActiveShelf('reading');
         setUploadOpen(false);
         setShowAddBookModal(false);
@@ -376,7 +379,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
         setIsUploading(false);
       }
     },
-    [books.length, onAddBook, onNotify]
+    [books.length, onAddBook, onFileUploaded, onNotify]
   );
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
