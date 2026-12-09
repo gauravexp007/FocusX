@@ -106,7 +106,6 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
   const [pendingTargetSection, setPendingTargetSection] = useState<SectionId | null>(null);
-  const [guestUnlocked, setGuestUnlocked] = useState(false);
   const [pendingSharedNote, setPendingSharedNote] = useState<StudyNote | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [isDark, setIsDark] = usePersistentState<boolean>('focusx_theme_dark', false);
@@ -368,7 +367,7 @@ export default function App() {
 
   const handleEnterWorkspace = useCallback(
     (targetSection: SectionId = 'overview') => {
-      if (!user && !guestUnlocked) {
+      if (!user) {
         setPendingTargetSection(targetSection);
         setAuthModalMode('login');
         setAuthModalOpen(true);
@@ -378,7 +377,7 @@ export default function App() {
       setShowLanding(false);
       lenisScrollTo(0, { immediate: true });
     },
-    [user, guestUnlocked]
+    [user]
   );
 
   const handleOpenAuthModal = useCallback((mode: 'login' | 'signup' = 'login') => {
@@ -395,16 +394,6 @@ export default function App() {
     lenisScrollTo(0, { immediate: true });
     showToast('Welcome to FocusX! Signed in to your Firebase account.');
   }, [activeSection, pendingTargetSection, showToast]);
-
-  const handleContinueAsGuest = useCallback(() => {
-    const dest = pendingTargetSection ?? 'overview';
-    setGuestUnlocked(true);
-    setAuthModalOpen(false);
-    setPendingTargetSection(null);
-    setActiveSection(dest);
-    setShowLanding(false);
-    lenisScrollTo(0, { immediate: true });
-  }, [pendingTargetSection]);
 
   const handleOpenLanding = useCallback(() => {
     setShowLanding(true);
@@ -511,7 +500,8 @@ export default function App() {
 
   const handleSignOut = useCallback(async () => {
     await signOutAccount();
-    setGuestUnlocked(false);
+    setShowLanding(true);
+    lenisScrollTo(0, { immediate: true });
     showToast('Signed out of your FocusX account.');
   }, [showToast, signOutAccount]);
 
@@ -1105,7 +1095,6 @@ export default function App() {
           setPendingTargetSection(null);
         }}
         onAuthSuccess={handleAuthModalSuccess}
-        onContinueAsGuest={handleContinueAsGuest}
       />
     </MotionConfig>
   );

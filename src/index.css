@@ -1030,24 +1030,24 @@ h4 {
   animation: fx-auth-orb-drift-c 12s ease-in-out infinite;
 }
 
-/* Auth Modal: Curved Inset Liquid Glass Card */
+/* Auth Modal: Curved Inset Liquid Glass Card (Pure White Theme) */
 .fx-auth-liquid-glass {
   position: relative;
   background: linear-gradient(
     145deg,
-    rgba(255, 255, 255, 0.76) 0%,
-    rgba(255, 255, 255, 0.58) 52%,
-    rgba(255, 255, 255, 0.72) 100%
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(255, 255, 255, 0.68) 52%,
+    rgba(255, 255, 255, 0.80) 100%
   );
-  -webkit-backdrop-filter: blur(24px) saturate(175%);
-  backdrop-filter: blur(24px) saturate(175%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.86);
   box-shadow:
-    0 24px 64px -20px rgba(18, 14, 34, 0.24),
-    0 6px 20px -8px rgba(18, 14, 34, 0.12),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
-    inset 0 -1.5px 2px rgba(255, 255, 255, 0.36),
-    inset 1px 0 1px rgba(255, 255, 255, 0.52);
+    0 24px 64px -20px rgba(24, 20, 46, 0.16),
+    0 6px 20px -8px rgba(24, 20, 46, 0.08),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.45),
+    inset 1px 0 1px rgba(255, 255, 255, 0.62);
 }
 
 .fx-auth-liquid-glass::before {
@@ -1058,33 +1058,10 @@ h4 {
   pointer-events: none;
   background: linear-gradient(
     125deg,
-    rgba(255, 255, 255, 0.48) 0%,
-    rgba(255, 255, 255, 0.08) 32%,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.10) 34%,
     rgba(255, 255, 255, 0) 58%,
-    rgba(255, 255, 255, 0.22) 100%
+    rgba(255, 255, 255, 0.26) 100%
   );
 }
 
-.dark .fx-auth-liquid-glass {
-  background: linear-gradient(
-    145deg,
-    rgba(26, 22, 36, 0.78) 0%,
-    rgba(20, 17, 29, 0.64) 55%,
-    rgba(28, 24, 38, 0.76) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow:
-    0 28px 70px -18px rgba(0, 0, 0, 0.56),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.24),
-    inset 0 -1.5px 2px rgba(255, 255, 255, 0.07);
-}
-
-.dark .fx-auth-liquid-glass::before {
-  background: linear-gradient(
-    125deg,
-    rgba(255, 255, 255, 0.12) 0%,
-    rgba(255, 255, 255, 0.02) 34%,
-    rgba(255, 255, 255, 0) 60%,
-    rgba(255, 255, 255, 0.06) 100%
-  );
-}

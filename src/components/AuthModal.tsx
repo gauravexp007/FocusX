@@ -20,7 +20,6 @@ interface AuthModalProps {
   targetSection?: SectionId | null;
   onClose: () => void;
   onAuthSuccess: () => void;
-  onContinueAsGuest: () => void;
 }
 
 const SECTION_LABELS: Record<SectionId, string> = {
@@ -42,7 +41,8 @@ interface ShowcaseSlide {
   title: string;
   subtitle: string;
   accentHex: string;
-  // Theme-synced moving background color shades matched directly to each Lottie's dominant colors
+  haloGlow: string;
+  // Bright white-theme moving background color shades matched to each Lottie animation
   baseBg: string;
   orbA: string;
   orbB: string;
@@ -58,10 +58,12 @@ const SHOWCASE_SLIDES: ShowcaseSlide[] = [
     subtitle:
       'Track daily milestones, visualize study velocity, and keep your academic targets on pace.',
     accentHex: '#425FEC',
-    baseBg: 'linear-gradient(135deg, #EEF2FF 0%, #F5ECFF 52%, #FFF1ED 100%)',
-    orbA: 'radial-gradient(circle at 42% 42%, rgba(66, 95, 236, 0.56) 0%, rgba(113, 9, 181, 0.34) 48%, rgba(255, 255, 255, 0) 74%)',
-    orbB: 'radial-gradient(circle at 52% 48%, rgba(252, 114, 26, 0.42) 0%, rgba(248, 163, 162, 0.44) 46%, rgba(255, 255, 255, 0) 74%)',
-    orbC: 'radial-gradient(circle at 50% 50%, rgba(62, 54, 199, 0.36) 0%, rgba(207, 224, 250, 0.58) 50%, rgba(255, 255, 255, 0) 76%)',
+    haloGlow:
+      'radial-gradient(circle, rgba(66, 95, 236, 0.22) 0%, rgba(248, 163, 162, 0.14) 52%, rgba(255, 255, 255, 0) 74%)',
+    baseBg: 'linear-gradient(135deg, #FFFFFF 0%, #F5F7FF 52%, #FFF7F5 100%)',
+    orbA: 'radial-gradient(circle at 42% 42%, rgba(66, 95, 236, 0.44) 0%, rgba(113, 9, 181, 0.24) 48%, rgba(255, 255, 255, 0) 74%)',
+    orbB: 'radial-gradient(circle at 52% 48%, rgba(252, 114, 26, 0.34) 0%, rgba(248, 163, 162, 0.38) 46%, rgba(255, 255, 255, 0) 74%)',
+    orbC: 'radial-gradient(circle at 50% 50%, rgba(62, 54, 199, 0.28) 0%, rgba(207, 224, 250, 0.56) 50%, rgba(255, 255, 255, 0) 76%)',
   },
   {
     id: 'study',
@@ -71,17 +73,20 @@ const SHOWCASE_SLIDES: ShowcaseSlide[] = [
     subtitle:
       'Pair timed Pomodoro sprints with organized notes, reading sessions, and steady streaks.',
     accentHex: '#006948',
-    baseBg: 'linear-gradient(135deg, #ECFDF5 0%, #F0FDF4 48%, #F3EEFF 100%)',
-    orbA: 'radial-gradient(circle at 44% 44%, rgba(111, 246, 133, 0.62) 0%, rgba(16, 185, 129, 0.34) 48%, rgba(255, 255, 255, 0) 74%)',
-    orbB: 'radial-gradient(circle at 50% 50%, rgba(115, 72, 224, 0.44) 0%, rgba(196, 181, 253, 0.42) 48%, rgba(255, 255, 255, 0) 74%)',
-    orbC: 'radial-gradient(circle at 50% 50%, rgba(45, 212, 191, 0.40) 0%, rgba(167, 243, 208, 0.52) 50%, rgba(255, 255, 255, 0) 76%)',
+    haloGlow:
+      'radial-gradient(circle, rgba(16, 185, 129, 0.22) 0%, rgba(115, 72, 224, 0.14) 52%, rgba(255, 255, 255, 0) 74%)',
+    baseBg: 'linear-gradient(135deg, #FFFFFF 0%, #F2FDF7 48%, #F8F5FF 100%)',
+    orbA: 'radial-gradient(circle at 44% 44%, rgba(111, 246, 133, 0.50) 0%, rgba(16, 185, 129, 0.26) 48%, rgba(255, 255, 255, 0) 74%)',
+    orbB: 'radial-gradient(circle at 50% 50%, rgba(115, 72, 224, 0.34) 0%, rgba(196, 181, 253, 0.38) 48%, rgba(255, 255, 255, 0) 74%)',
+    orbC: 'radial-gradient(circle at 50% 50%, rgba(45, 212, 191, 0.32) 0%, rgba(167, 243, 208, 0.46) 50%, rgba(255, 255, 255, 0) 76%)',
   },
 ];
 
-const SLIDE_DURATION_MS = 6500;
+const SLIDE_DURATION_MS = 6800;
+const BUILDUP_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const SMOOTH_EASE_IN_OUT: [number, number, number, number] = [0.42, 0, 0.2, 1];
 
-// In-memory JSON cache so switching between Lottie animations is completely instant with zero flicker
+// In-memory JSON cache so switching between Lottie animations is instantaneous with zero flicker
 const lottieJsonCache = new Map<string, Record<string, unknown>>();
 
 interface LottieStageProps {
@@ -166,7 +171,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   targetSection,
   onClose,
   onAuthSuccess,
-  onContinueAsGuest,
 }) => {
   const {
     signingIn,
@@ -258,22 +262,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.28, ease: SMOOTH_EASE_IN_OUT }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-white/80 backdrop-blur-[10px] overflow-y-auto"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-white/86 backdrop-blur-[12px] overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-labelledby="focusx-auth-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 22, scale: 0.96 }}
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.97 }}
-            transition={{ duration: 0.38, ease: SMOOTH_EASE_IN_OUT }}
+            transition={{ duration: 0.4, ease: BUILDUP_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[1020px] rounded-[32px] overflow-hidden border border-black/[0.07] dark:border-white/15 shadow-[0_32px_90px_-24px_rgba(30,24,54,0.22),0_10px_28px_-10px_rgba(30,24,54,0.10)] grid grid-cols-1 lg:grid-cols-12 my-auto"
+            className="relative w-full max-w-[1060px] rounded-[32px] overflow-hidden bg-white border border-black/[0.07] shadow-[0_32px_90px_-24px_rgba(30,24,54,0.20),0_10px_28px_-10px_rgba(30,24,54,0.08)] grid grid-cols-1 lg:grid-cols-12 my-auto text-[#141218]"
           >
-            {/* FULL-MODAL CONTINUOUSLY MOVING THEME-SYNCED COLOR SHADE BACKGROUND */}
+            {/* FULL-MODAL CONTINUOUSLY MOVING THEME-SYNCED COLOR SHADE BACKGROUND (PURE WHITE THEME) */}
             <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
-              {/* Smoothly cross-fading base gradient wash synced to active Lottie animation */}
+              {/* Smoothly cross-fading light base gradient wash synced to active Lottie animation */}
               {SHOWCASE_SLIDES.map((slide, idx) => (
                 <motion.div
                   key={`base-${slide.id}`}
@@ -284,9 +288,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   style={{ background: slide.baseBg }}
                 />
               ))}
-
-              {/* Dark-mode atmospheric tint overlay so dark theme stays serene */}
-              <div className="hidden dark:block absolute inset-0 bg-[#120F1C]/68" />
 
               {/* Continuously drifting color-shade orbs morphing smoothly with active animation theme */}
               {SHOWCASE_SLIDES.map((slide, idx) => (
@@ -313,72 +314,168 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               ))}
             </div>
 
-            {/* LEFT SIDE: One-by-One Lottie Animation Stage with Smooth Ease-In-Out Build Transitions */}
-            <div className="relative z-10 lg:col-span-6 min-h-[360px] lg:min-h-[610px] flex flex-col justify-between p-6 sm:p-8 select-none">
-              {/* Top FocusX Brand Emblem */}
+            {/* LEFT SIDE: Enlarged One-by-One Lottie Animation Stage with Staged Build-Up Transitions */}
+            <div className="relative z-10 lg:col-span-6 min-h-[400px] lg:min-h-[630px] flex flex-col justify-between p-5 sm:p-7 select-none">
+              {/* Top FocusX Brand Emblem & Animated Slide Tag */}
               <div className="flex items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/80 dark:bg-[#1A1624]/80 border border-white/75 dark:border-white/15 shadow-xs">
+                <motion.div
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.5, ease: BUILDUP_EASE }}
+                  className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/85 border border-white/90 shadow-xs"
+                >
                   <FocusXMark className="w-5 h-5" />
-                  <span className="fx-lemon text-xs font-bold tracking-wide text-[#141218] dark:text-[#F5EFF3]">
-                    Focus<span className="text-[#006948] dark:text-[#6EE7B7]">X</span>
+                  <span className="fx-lemon text-xs font-bold tracking-wide text-[#141218]">
+                    Focus<span className="text-[#006948]">X</span>
                   </span>
-                </div>
+                </motion.div>
 
                 <AnimatePresence mode="wait">
                   <motion.span
                     key={activeSlide.tag}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.45, ease: SMOOTH_EASE_IN_OUT }}
-                    className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white/75 dark:bg-[#1A1624]/75 border border-white/70 dark:border-white/15 text-[11px] font-semibold text-[#2E2738] dark:text-[#E5DCE9]"
+                    initial={{ opacity: 0, y: 10, scale: 0.92 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -8, scale: 0.94 }}
+                    transition={{ duration: 0.5, delay: 0.08, ease: BUILDUP_EASE }}
+                    className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white/82 border border-white/90 text-[11px] font-semibold text-[#2E2738] shadow-xs"
                   >
                     {activeSlide.tag}
                   </motion.span>
                 </AnimatePresence>
               </div>
 
-              {/* Center One-by-One Lottie Animation Stage with Smooth Ease-In-Out Entrance & Exit */}
-              <div className="flex-1 flex flex-col items-center justify-center my-4">
-                <div className="relative w-full max-w-[360px] h-[240px] sm:h-[290px] flex items-center justify-center">
+              {/* Center One-by-One Enlarged Lottie Animation Stage with Multi-Stage Build-Up */}
+              <div
+                className="flex-1 flex flex-col items-center justify-center my-2"
+                style={{ perspective: '1100px' }}
+              >
+                <div className="relative w-full max-w-[440px] h-[285px] sm:h-[350px] flex items-center justify-center">
                   <AnimatePresence mode="wait">
                     <motion.div
                       key={activeSlide.id}
-                      initial={{ opacity: 0, y: 20, scale: 0.92, filter: 'blur(5px)' }}
-                      animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                      exit={{ opacity: 0, y: -16, scale: 0.94, filter: 'blur(4px)' }}
-                      transition={{ duration: 0.65, ease: SMOOTH_EASE_IN_OUT }}
-                      className="w-full h-full flex items-center justify-center"
+                      initial="hidden"
+                      animate="visible"
+                      exit="exit"
+                      className="relative w-full h-full flex items-center justify-center"
                     >
-                      <LottieStage path={activeSlide.lottiePath} />
+                      {/* Stage 1 Build-Up: Soft ambient halo bloom behind the Lottie */}
+                      <motion.div
+                        aria-hidden="true"
+                        variants={{
+                          hidden: { opacity: 0, scale: 0.62 },
+                          visible: {
+                            opacity: 1,
+                            scale: 1,
+                            transition: { duration: 0.72, ease: BUILDUP_EASE },
+                          },
+                          exit: {
+                            opacity: 0,
+                            scale: 0.75,
+                            transition: { duration: 0.36, ease: SMOOTH_EASE_IN_OUT },
+                          },
+                        }}
+                        className="absolute inset-4 rounded-full pointer-events-none"
+                        style={{ background: activeSlide.haloGlow }}
+                      />
+
+                      {/* Stage 2 Build-Up: Lottie animation rises, scales, tilts smoothly into focus */}
+                      <motion.div
+                        variants={{
+                          hidden: {
+                            opacity: 0,
+                            y: 36,
+                            scale: 0.80,
+                            rotateX: 12,
+                            filter: 'blur(8px)',
+                          },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            rotateX: 0,
+                            filter: 'blur(0px)',
+                            transition: {
+                              duration: 0.82,
+                              delay: 0.08,
+                              ease: BUILDUP_EASE,
+                            },
+                          },
+                          exit: {
+                            opacity: 0,
+                            y: -26,
+                            scale: 0.88,
+                            rotateX: -8,
+                            filter: 'blur(6px)',
+                            transition: {
+                              duration: 0.44,
+                              ease: SMOOTH_EASE_IN_OUT,
+                            },
+                          },
+                        }}
+                        className="relative z-10 w-full h-full flex items-center justify-center"
+                        style={{ transformOrigin: 'center bottom', willChange: 'transform, opacity, filter' }}
+                      >
+                        <LottieStage path={activeSlide.lottiePath} />
+                      </motion.div>
                     </motion.div>
                   </AnimatePresence>
                 </div>
 
-                {/* Matching Animated Caption */}
-                <div className="w-full max-w-[390px] text-center mt-2 min-h-[78px] flex flex-col items-center justify-center">
+                {/* Stage 3 Build-Up: Staggered Title & Subtitle Glide */}
+                <div className="w-full max-w-[400px] text-center mt-1 min-h-[76px] flex flex-col items-center justify-center">
                   <AnimatePresence mode="wait">
                     <motion.div
                       key={`caption-${activeSlide.id}`}
-                      initial={{ opacity: 0, y: 12 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -10 }}
-                      transition={{ duration: 0.55, ease: SMOOTH_EASE_IN_OUT }}
+                      initial="hidden"
+                      animate="visible"
+                      exit="exit"
                       className="space-y-1.5"
                     >
-                      <h3 className="fx-lemon text-lg sm:text-xl font-bold text-[#15121E] dark:text-[#F8F4FA] leading-snug">
+                      <motion.h3
+                        variants={{
+                          hidden: { opacity: 0, y: 18, filter: 'blur(4px)' },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            filter: 'blur(0px)',
+                            transition: { duration: 0.62, delay: 0.2, ease: BUILDUP_EASE },
+                          },
+                          exit: {
+                            opacity: 0,
+                            y: -12,
+                            filter: 'blur(3px)',
+                            transition: { duration: 0.34, ease: SMOOTH_EASE_IN_OUT },
+                          },
+                        }}
+                        className="fx-lemon text-lg sm:text-xl font-bold text-[#15121E] leading-snug"
+                      >
                         {activeSlide.title}
-                      </h3>
-                      <p className="text-xs sm:text-[13px] text-[#3E374B] dark:text-[#CEC5D6] leading-relaxed">
+                      </motion.h3>
+                      <motion.p
+                        variants={{
+                          hidden: { opacity: 0, y: 14 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            transition: { duration: 0.62, delay: 0.32, ease: BUILDUP_EASE },
+                          },
+                          exit: {
+                            opacity: 0,
+                            y: -8,
+                            transition: { duration: 0.3, ease: SMOOTH_EASE_IN_OUT },
+                          },
+                        }}
+                        className="text-xs sm:text-[13px] text-[#453D52] leading-relaxed"
+                      >
                         {activeSlide.subtitle}
-                      </p>
+                      </motion.p>
                     </motion.div>
                   </AnimatePresence>
                 </div>
               </div>
 
-              {/* Bottom Slide Progress Bars (visual rhythm + optional click to switch) */}
-              <div className="flex items-center justify-center gap-2.5">
+              {/* Bottom Slide Progress Bars */}
+              <div className="flex items-center justify-center gap-2.5 pt-1">
                 {SHOWCASE_SLIDES.map((slide, idx) => {
                   const isActive = idx === activeSlideIdx;
                   return (
@@ -387,8 +484,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       type="button"
                       onClick={() => setActiveSlideIdx(idx)}
                       aria-label={`Show ${slide.tag} animation`}
-                      className="group relative h-2 rounded-full overflow-hidden bg-black/12 dark:bg-white/18 transition-all duration-300 cursor-pointer"
-                      style={{ width: isActive ? 48 : 16 }}
+                      className="group relative h-2 rounded-full overflow-hidden bg-black/10 transition-all duration-300 cursor-pointer"
+                      style={{ width: isActive ? 50 : 16 }}
                     >
                       {isActive && (
                         <motion.span
@@ -409,21 +506,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
 
-            {/* RIGHT SIDE: Inset Curved Liquid Glass Login Card (with visible breathing space at top, right, and bottom) */}
+            {/* RIGHT SIDE: Inset Curved White Liquid Glass Login Card (with visible space at top, right, and bottom) */}
             <div className="relative z-10 lg:col-span-6 p-4 pt-0 sm:p-5 sm:pt-0 lg:py-5 lg:pr-5 lg:pl-2 flex flex-col justify-center">
-              <div className="fx-auth-liquid-glass relative w-full h-full rounded-[26px] sm:rounded-[28px] p-6 sm:p-7 lg:p-8 flex flex-col justify-center overflow-hidden">
+              <div className="fx-auth-liquid-glass relative w-full h-full rounded-[26px] sm:rounded-[28px] p-6 sm:p-7 lg:p-8 flex flex-col justify-center overflow-hidden text-[#141218]">
                 {/* Close Button tucked cleanly inside top-right of the curved glass card */}
                 <button
                   type="button"
                   onClick={onClose}
                   aria-label="Close sign in window"
-                  className="absolute top-4 right-4 z-20 w-8 h-8 rounded-xl bg-white/70 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 border border-white/60 dark:border-white/15 text-[#1F1A1E] dark:text-[#F5EFF3] flex items-center justify-center transition-colors cursor-pointer"
+                  className="absolute top-4 right-4 z-20 w-8 h-8 rounded-xl bg-white/80 hover:bg-white border border-black/[0.08] text-[#1F1A1E] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
 
                 <div className="relative z-10">
-                  <div className="mb-5 pr-8">
+                  <div className="mb-6 pr-8">
                     <div
                       className="text-xs font-semibold mb-1.5 transition-colors duration-700"
                       style={{ color: activeSlide.accentHex }}
@@ -432,11 +529,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </div>
                     <h2
                       id="focusx-auth-title"
-                      className="fx-lemon text-2xl sm:text-[26px] font-bold text-[#141218] dark:text-[#F5EFF3] leading-tight"
+                      className="fx-lemon text-2xl sm:text-[26px] font-bold text-[#141218] leading-tight"
                     >
                       {mode === 'login' ? 'Welcome back' : 'Create your account'}
                     </h2>
-                    <p className="text-sm text-[#4F4759] dark:text-[#C4B7C9] mt-1.5">
+                    <p className="text-sm text-[#4F4759] mt-1.5">
                       {mode === 'login'
                         ? 'Sign in with Firebase to sync your focus sessions, tasks, and preferences.'
                         : 'Join FocusX to save your study streak, tasks, and notes to your account.'}
@@ -444,7 +541,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   </div>
 
                   {/* Mode Switcher */}
-                  <div className="grid grid-cols-2 p-1 rounded-xl bg-black/[0.06] dark:bg-white/[0.08] mb-5">
+                  <div className="grid grid-cols-2 p-1 rounded-xl bg-black/[0.05] mb-5">
                     {(['login', 'signup'] as const).map((tab) => {
                       const active = mode === tab;
                       return (
@@ -457,15 +554,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           }}
                           className={`relative py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                             active
-                              ? 'text-[#141218] dark:text-[#F5EFF3]'
-                              : 'text-[#5C5366] dark:text-[#B5A8BE] hover:text-[#141218] dark:hover:text-white'
+                              ? 'text-[#141218]'
+                              : 'text-[#5C5366] hover:text-[#141218]'
                           }`}
                         >
                           {active && (
                             <motion.span
                               layoutId="focusx-auth-mode-bg"
                               transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                              className="absolute inset-0 bg-white/95 dark:bg-[#2B2438] rounded-lg shadow-xs"
+                              className="absolute inset-0 bg-white rounded-lg shadow-xs"
                             />
                           )}
                           <span className="relative z-10">
@@ -483,23 +580,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     whileHover={{ y: -1 }}
                     whileTap={{ scale: 0.98 }}
                     onClick={handleGoogleClick}
-                    className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-white/90 hover:bg-white dark:bg-[#231D30]/90 dark:hover:bg-[#2C253B] border border-white/80 dark:border-white/15 text-[#141218] dark:text-[#F5EFF3] text-sm font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                    className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-white hover:bg-[#FAFAFC] border border-black/[0.10] text-[#141218] text-sm font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
                   >
                     <GoogleIcon />
                     <span>{signingIn ? 'Connecting...' : 'Continue with Google'}</span>
                   </motion.button>
 
                   {/* Divider */}
-                  <div className="flex items-center gap-3 my-4">
-                    <div className="flex-1 h-px bg-black/10 dark:bg-white/14" />
-                    <span className="text-[11px] font-medium text-[#6B6275] dark:text-[#ACA0B5]">
+                  <div className="flex items-center gap-3 my-5">
+                    <div className="flex-1 h-px bg-black/[0.09]" />
+                    <span className="text-[11px] font-medium text-[#6B6275]">
                       or with email
                     </span>
-                    <div className="flex-1 h-px bg-black/10 dark:bg-white/14" />
+                    <div className="flex-1 h-px bg-black/[0.09]" />
                   </div>
 
                   {/* Email / Password Form */}
-                  <form onSubmit={handleEmailSubmit} className="space-y-3">
+                  <form onSubmit={handleEmailSubmit} className="space-y-3.5">
                     <AnimatePresence initial={false}>
                       {mode === 'signup' && (
                         <motion.div
@@ -509,7 +606,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           transition={{ duration: 0.24, ease: FLOW_EASE }}
                           className="overflow-hidden"
                         >
-                          <label className="block text-xs font-semibold text-[#3C3545] dark:text-[#D1C6DA] mb-1">
+                          <label className="block text-xs font-semibold text-[#3C3545] mb-1">
                             Full Name
                           </label>
                           <div className="relative">
@@ -520,7 +617,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                               onChange={(e) => setName(e.target.value)}
                               placeholder="Gaurav Kumar"
                               required={mode === 'signup'}
-                              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/82 dark:bg-[#1B1726]/80 border border-black/10 dark:border-white/14 text-sm text-[#141218] dark:text-[#F5EFF3] placeholder:text-[#8E8499] outline-none focus:bg-white dark:focus:bg-[#221D30] focus:border-[#006948] dark:focus:border-[#6EE7B7] transition-colors"
+                              className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
                             />
                           </div>
                         </motion.div>
@@ -528,7 +625,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </AnimatePresence>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#3C3545] dark:text-[#D1C6DA] mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3545] mb-1">
                         Email Address
                       </label>
                       <div className="relative">
@@ -540,13 +637,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           placeholder="you@university.edu"
                           required
                           autoComplete="email"
-                          className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/82 dark:bg-[#1B1726]/80 border border-black/10 dark:border-white/14 text-sm text-[#141218] dark:text-[#F5EFF3] placeholder:text-[#8E8499] outline-none focus:bg-white dark:focus:bg-[#221D30] focus:border-[#006948] dark:focus:border-[#6EE7B7] transition-colors"
+                          className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-xs font-semibold text-[#3C3545] dark:text-[#D1C6DA] mb-1">
+                      <label className="block text-xs font-semibold text-[#3C3545] mb-1">
                         Password
                       </label>
                       <div className="relative">
@@ -561,13 +658,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                           required
                           minLength={6}
                           autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                          className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white/82 dark:bg-[#1B1726]/80 border border-black/10 dark:border-white/14 text-sm text-[#141218] dark:text-[#F5EFF3] placeholder:text-[#8E8499] outline-none focus:bg-white dark:focus:bg-[#221D30] focus:border-[#006948] dark:focus:border-[#6EE7B7] transition-colors"
+                          className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword((s) => !s)}
                           aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7C7286] hover:text-[#141218] dark:hover:text-white cursor-pointer"
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7C7286] hover:text-[#141218] cursor-pointer"
                         >
                           {showPassword ? (
                             <EyeOff className="w-4 h-4" />
@@ -581,7 +678,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     {authError && (
                       <div
                         role="alert"
-                        className="rounded-xl bg-[#FFF1F2]/95 dark:bg-[#3A1922]/95 border border-[#FECDD3] dark:border-[#7F1D1D] px-3.5 py-2.5 text-xs text-[#9F1239] dark:text-[#FDA4AF] leading-relaxed"
+                        className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-3.5 py-2.5 text-xs text-[#9F1239] leading-relaxed"
                       >
                         {authError}
                       </div>
@@ -592,7 +689,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       disabled={signingIn}
                       whileHover={{ y: -1 }}
                       whileTap={{ scale: 0.98 }}
-                      className="group w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#141218] hover:bg-[#006948] dark:bg-[#006948] dark:hover:bg-[#059669] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 shadow-sm"
+                      className="group w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 shadow-sm mt-1"
                     >
                       <HoverRollText
                         text={
@@ -606,19 +703,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5" />
                     </motion.button>
                   </form>
-
-                  <div className="mt-4 pt-3.5 border-t border-black/10 dark:border-white/12 flex items-center justify-between gap-2 text-xs">
-                    <span className="text-[#5C5366] dark:text-[#B5A8BE]">
-                      Just exploring right now?
-                    </span>
-                    <button
-                      type="button"
-                      onClick={onContinueAsGuest}
-                      className="font-semibold text-[#006948] dark:text-[#6EE7B7] hover:underline cursor-pointer"
-                    >
-                      Continue as guest
-                    </button>
-                  </div>
                 </div>
               </div>
             </div>
