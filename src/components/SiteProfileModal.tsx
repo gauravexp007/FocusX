@@ -64,6 +64,24 @@ function safeExternalUrl(raw: string): string | null {
   }
 }
 
+function normalizeDraft(prefs: UserPreferences, fallbackName?: string | null): UserPreferences {
+  return {
+    ...prefs,
+    studentName: prefs.studentName ?? fallbackName ?? '',
+    username: prefs.username ?? '',
+    handle: prefs.handle ?? '@focusx_user',
+    phoneNumber: prefs.phoneNumber ?? '',
+    showPhonePublicly: Boolean(prefs.showPhonePublicly),
+    bio: prefs.bio ?? '',
+    institution: prefs.institution ?? '',
+    major: prefs.major ?? '',
+    location: prefs.location ?? '',
+    website: prefs.website ?? '',
+    studyInterests: prefs.studyInterests ?? '',
+    publicDossier: prefs.publicDossier !== false,
+  };
+}
+
 export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
   open,
   onClose,
@@ -74,7 +92,9 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
   onSignOut,
   firebaseUser,
 }) => {
-  const [draft, setDraft] = useState<UserPreferences>(preferences);
+  const [draft, setDraft] = useState<UserPreferences>(() =>
+    normalizeDraft(preferences, firebaseUser?.displayName)
+  );
   const [usernameStatus, setUsernameStatus] = useState<UsernameAvailability>('idle');
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -83,10 +103,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
   // Sync draft when modal opens
   useEffect(() => {
     if (open) {
-      setDraft({
-        ...preferences,
-        studentName: preferences.studentName || firebaseUser?.displayName || '',
-      });
+      setDraft(normalizeDraft(preferences, firebaseUser?.displayName));
       setFormError(null);
       setSavedBanner(false);
     }
@@ -105,7 +122,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
   // Debounced live Firestore uniqueness check for username
   useEffect(() => {
     if (!open) return;
-    const raw = draft.username.trim();
+    const raw = (draft.username || '').trim();
     const normalized = normalizeUsername(raw);
 
     if (!raw) {
@@ -140,7 +157,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
 
   const interestList = useMemo(
     () =>
-      draft.studyInterests
+      (draft.studyInterests || '')
         .split(',')
         .map((s) => s.trim())
         .filter(Boolean)
@@ -148,20 +165,21 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
     [draft.studyInterests]
   );
 
-  const validWebsiteHref = useMemo(() => safeExternalUrl(draft.website), [draft.website]);
+  const validWebsiteHref = useMemo(() => safeExternalUrl(draft.website || ''), [draft.website]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setSavedBanner(false);
 
-    if (!draft.studentName.trim()) {
+    if (!(draft.studentName || '').trim()) {
       setFormError('Please enter your name.');
       return;
     }
 
-    const cleanedUsername = normalizeUsername(draft.username);
-    if (draft.username.trim() && !isValidUsernameFormat(cleanedUsername)) {
+    const rawUsername = (draft.username || '').trim();
+    const cleanedUsername = normalizeUsername(rawUsername);
+    if (rawUsername && !isValidUsernameFormat(cleanedUsername)) {
       setFormError('Username must be 3–24 characters using lowercase letters, numbers, or underscores.');
       return;
     }
@@ -175,16 +193,16 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
     try {
       const nextPrefs: UserPreferences = {
         ...draft,
-        studentName: draft.studentName.trim(),
+        studentName: (draft.studentName || '').trim(),
         username: cleanedUsername,
-        handle: cleanedUsername ? `@${cleanedUsername}` : draft.handle,
-        phoneNumber: draft.phoneNumber.trim(),
-        bio: draft.bio.trim(),
-        institution: draft.institution.trim() || 'FocusX Workspace',
-        major: draft.major.trim() || 'Independent Study',
-        location: draft.location.trim(),
-        website: draft.website.trim(),
-        studyInterests: draft.studyInterests.trim(),
+        handle: cleanedUsername ? `@${cleanedUsername}` : draft.handle || '@focusx_user',
+        phoneNumber: (draft.phoneNumber || '').trim(),
+        bio: (draft.bio || '').trim(),
+        institution: (draft.institution || '').trim() || 'FocusX Workspace',
+        major: (draft.major || '').trim() || 'Independent Study',
+        location: (draft.location || '').trim(),
+        website: (draft.website || '').trim(),
+        studyInterests: (draft.studyInterests || '').trim(),
       };
       const result = await onSaveProfile(nextPrefs);
       if (!result.ok) {

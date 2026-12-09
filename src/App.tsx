@@ -74,7 +74,19 @@ function usePersistentState<T>(key: string, initialValue: T): [T, React.Dispatch
   const [state, setState] = useState<T>(() => {
     try {
       const saved = window.localStorage.getItem(key);
-      return saved ? (JSON.parse(saved) as T) : initialValue;
+      if (!saved) return initialValue;
+      const parsed = JSON.parse(saved) as T;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        !Array.isArray(parsed) &&
+        initialValue &&
+        typeof initialValue === 'object' &&
+        !Array.isArray(initialValue)
+      ) {
+        return { ...initialValue, ...parsed };
+      }
+      return parsed;
     } catch {
       return initialValue;
     }
