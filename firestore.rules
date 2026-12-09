@@ -312,13 +312,11 @@ service cloud.firestore {
       match /tasks/{taskId} {
         allow get: if isOwner(userId) &&
           isValidId(userId) &&
-          isValidId(taskId) &&
-          userExists(userId);
+          isValidId(taskId);
 
         allow list: if isOwner(userId) &&
           isValidId(userId) &&
-          resource.data.ownerId == request.auth.uid &&
-          userExists(userId);
+          resource.data.ownerId == request.auth.uid;
 
         allow create: if isOwner(userId) &&
           isValidId(userId) &&
@@ -365,13 +363,11 @@ service cloud.firestore {
       match /focusLogs/{logId} {
         allow get: if isOwner(userId) &&
           isValidId(userId) &&
-          isValidId(logId) &&
-          userExists(userId);
+          isValidId(logId);
 
         allow list: if isOwner(userId) &&
           isValidId(userId) &&
-          resource.data.ownerId == request.auth.uid &&
-          userExists(userId);
+          resource.data.ownerId == request.auth.uid;
 
         allow create: if isOwner(userId) &&
           isValidId(userId) &&

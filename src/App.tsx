@@ -307,20 +307,21 @@ export default function App() {
       })();
     }
 
-    // 2. Hydrate Firestore records for verified accounts
+    // 2. Hydrate Firestore records for verified accounts (create/load user doc before subcollection queries)
     if (user.emailVerified && syncedUidRef.current !== user.uid) {
       syncedUidRef.current = user.uid;
       (async () => {
         try {
-          const [cloudProfile, cloudTasks, cloudLogs] = await Promise.all([
-            ensureAndLoadUserProfile(user, preferences),
-            loadCloudTasks(user.uid),
-            loadCloudFocusLogs(user.uid),
-          ]);
+          const cloudProfile = await ensureAndLoadUserProfile(user, preferences);
           if (cancelled) return;
           if (cloudProfile) {
             setPreferences((prev) => ({ ...prev, ...cloudProfile }));
           }
+          const [cloudTasks, cloudLogs] = await Promise.all([
+            loadCloudTasks(user.uid),
+            loadCloudFocusLogs(user.uid),
+          ]);
+          if (cancelled) return;
           if (cloudTasks.length > 0) {
             setTasks(cloudTasks);
           }
