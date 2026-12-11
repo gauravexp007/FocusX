@@ -358,6 +358,86 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidPublicUpload(data) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'ownerUsername',
+          'ownerName',
+          'ownerPhoto',
+          'kind',
+          'title',
+          'subtitle',
+          'subject',
+          'fileName',
+          'mimeType',
+          'sizeBytes',
+          'pages',
+          'content',
+          'downloadURL',
+          'isPublic',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'ownerUsername',
+          'ownerName',
+          'ownerPhoto',
+          'kind',
+          'title',
+          'subtitle',
+          'subject',
+          'fileName',
+          'mimeType',
+          'sizeBytes',
+          'pages',
+          'content',
+          'downloadURL',
+          'isPublic',
+          'createdAt'
+        ]) &&
+        data.id is string &&
+        isValidId(data.id) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerUsername is string &&
+        data.ownerUsername.size() <= 24 &&
+        data.ownerName is string &&
+        data.ownerName.size() >= 1 &&
+        data.ownerName.size() <= 80 &&
+        data.ownerPhoto is string &&
+        data.ownerPhoto.size() <= 500 &&
+        data.kind is string &&
+        data.kind.size() <= 20 &&
+        data.kind in ['note', 'document', 'file', 'handwriting'] &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 160 &&
+        data.subtitle is string &&
+        data.subtitle.size() <= 220 &&
+        data.subject is string &&
+        data.subject.size() <= 80 &&
+        data.fileName is string &&
+        data.fileName.size() <= 160 &&
+        data.mimeType is string &&
+        data.mimeType.size() <= 100 &&
+        data.sizeBytes is number &&
+        data.sizeBytes >= 0 &&
+        data.sizeBytes <= 104857600 &&
+        data.pages is number &&
+        data.pages >= 1 &&
+        data.pages <= 5000 &&
+        data.content is string &&
+        data.content.size() <= 18000 &&
+        data.downloadURL is string &&
+        data.downloadURL.size() <= 1200 &&
+        data.isPublic is bool &&
+        data.isPublic == true &&
+        data.createdAt is timestamp;
+    }
+
     // --- Collection: /usernames/{username} (Global Unique Username Registry) ---
     match /usernames/{username} {
       // Allow single-document lookup by verified users to check username availability (no list/scraping)
@@ -444,6 +524,29 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() &&
         isValidId(followId) &&
         existing().followerId == request.auth.uid;
+    }
+
+    // --- Collection: /publicUploads/{uploadId} (Searchable Notes, Documents & Uploaded Files) ---
+    match /publicUploads/{uploadId} {
+      allow get: if isSignedIn() &&
+        isValidId(uploadId) &&
+        (existing().isPublic == true || existing().ownerId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        resource.data.isPublic == true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(uploadId) &&
+        isValidPublicUpload(incoming()) &&
+        incoming().id == uploadId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(uploadId) &&
+        existing().ownerId == request.auth.uid;
     }
 
     // --- Collection: /users/{userId} (Private Account & PII strictly owner-only) ---

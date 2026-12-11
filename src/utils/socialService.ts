@@ -451,3 +451,362 @@ export async function unfollowUserAccount(
 
   return removedAny;
 }
+
+// ============================================================================
+// Public Uploads (Notes, Documents, Uploaded Files & Handwriting Sheets)
+// ============================================================================
+
+export type PublicUploadKind = 'note' | 'document' | 'file' | 'handwriting';
+
+export interface PublicUploadItem {
+  id: string;
+  ownerId: string;
+  ownerUsername: string;
+  ownerName: string;
+  ownerPhoto: string;
+  kind: PublicUploadKind;
+  title: string;
+  subtitle: string;
+  subject: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  pages: number;
+  content: string;
+  downloadURL: string;
+  isPublic: boolean;
+  createdAtMs: number;
+}
+
+export interface PublishUploadInput {
+  id?: string;
+  kind: PublicUploadKind;
+  title: string;
+  subtitle?: string;
+  subject?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  pages?: number;
+  content?: string;
+  downloadURL?: string;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function normalizeUploadDoc(
+  raw: Record<string, unknown>,
+  fallbackId?: string
+): PublicUploadItem | null {
+  const id = typeof raw.id === 'string' && raw.id ? raw.id : fallbackId || '';
+  const ownerId = typeof raw.ownerId === 'string' ? raw.ownerId : '';
+  const title = clampStr(raw.title, 160, '');
+  if (!id || !ownerId || !title) return null;
+
+  const rawKind = typeof raw.kind === 'string' ? raw.kind : 'note';
+  const kind: PublicUploadKind =
+    rawKind === 'document' || rawKind === 'file' || rawKind === 'handwriting' ? rawKind : 'note';
+
+  let createdAtMs = Date.now();
+  if (typeof raw.createdAtMs === 'number' && Number.isFinite(raw.createdAtMs)) {
+    createdAtMs = raw.createdAtMs;
+  } else if (typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)) {
+    createdAtMs = raw.createdAt;
+  } else if (
+    raw.createdAt &&
+    typeof raw.createdAt === 'object' &&
+    'toMillis' in raw.createdAt &&
+    typeof (raw.createdAt as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    createdAtMs = (raw.createdAt as { toMillis: () => number }).toMillis();
+  }
+
+  return {
+    id,
+    ownerId,
+    ownerUsername: clampStr(raw.ownerUsername, 24, ''),
+    ownerName: clampStr(raw.ownerName, 80, 'FocusX Scholar'),
+    ownerPhoto: clampStr(raw.ownerPhoto, 500, ''),
+    kind,
+    title,
+    subtitle: clampStr(raw.subtitle, 220, ''),
+    subject: clampStr(raw.subject, 80, 'Study'),
+    fileName: clampStr(raw.fileName, 160, ''),
+    mimeType: clampStr(raw.mimeType, 100, ''),
+    sizeBytes: clampNum(raw.sizeBytes, 0, 104857600, 0),
+    pages: clampNum(raw.pages, 1, 5000, 1),
+    content: clampStr(raw.content, 18000, ''),
+    downloadURL: clampStr(raw.downloadURL, 1200, ''),
+    isPublic: raw.isPublic !== false,
+    createdAtMs,
+  };
+}
+
+/**
+ * Publishes a user's note, document, file, or handwriting sheet into the shared
+ * searchable uploads directory and the user's Profile > Uploads tab.
+ */
+export async function publishPublicUpload(
+  user: User,
+  prefs: UserPreferences,
+  input: PublishUploadInput
+): Promise<PublicUploadItem | null> {
+  const ownerId = sanitizeDocId(user.uid, 'user');
+  const uploadId = sanitizeDocId(input.id || `up_${input.kind}_${Date.now()}`, 'upload');
+  const ownerUsername = normalizeUsername(prefs.username || '');
+  const ownerName = clampStr(prefs.studentName || user.displayName, 80, 'FocusX Scholar');
+  const ownerPhoto = clampStr(user.photoURL || '', 500, '');
+  const nowMs = Date.now();
+
+  const item: PublicUploadItem = {
+    id: uploadId,
+    ownerId,
+    ownerUsername,
+    ownerName,
+    ownerPhoto,
+    kind: input.kind,
+    title: clampStr(input.title, 160, 'Untitled Study Upload'),
+    subtitle: clampStr(input.subtitle || '', 220, ''),
+    subject: clampStr(input.subject || 'General', 80, 'General'),
+    fileName: clampStr(input.fileName || '', 160, ''),
+    mimeType: clampStr(input.mimeType || '', 100, ''),
+    sizeBytes: clampNum(input.sizeBytes, 0, 104857600, 0),
+    pages: clampNum(input.pages, 1, 5000, 1),
+    content: clampStr(input.content || '', 18000, ''),
+    downloadURL: clampStr(input.downloadURL || '', 1200, ''),
+    isPublic: true,
+    createdAtMs: nowMs,
+  };
+
+  const rtdbPayload = {
+    ...item,
+    createdAt: rtdbServerTimestamp(),
+  };
+
+  try {
+    const uKey = sanitizeRtdbKey(ownerId);
+    const idKey = sanitizeRtdbKey(uploadId);
+    await Promise.all([
+      rtdbSet(rtdbRef(rtdb, `publicUploads/${idKey}`), rtdbPayload),
+      rtdbSet(rtdbRef(rtdb, `userUploads/${uKey}/${idKey}`), rtdbPayload),
+    ]);
+  } catch (err) {
+    console.warn('RTDB public upload sync skipped:', err);
+  }
+
+  if (user.emailVerified) {
+    try {
+      await setDoc(doc(db, 'publicUploads', uploadId), {
+        id: item.id,
+        ownerId: item.ownerId,
+        ownerUsername: item.ownerUsername,
+        ownerName: item.ownerName,
+        ownerPhoto: item.ownerPhoto,
+        kind: item.kind,
+        title: item.title,
+        subtitle: item.subtitle,
+        subject: item.subject,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+        sizeBytes: item.sizeBytes,
+        pages: item.pages,
+        content: item.content,
+        downloadURL: item.downloadURL,
+        isPublic: true,
+        createdAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.warn('Cloud public upload sync skipped:', err);
+    }
+  }
+
+  return item;
+}
+
+/**
+ * Deletes an uploaded item owned by the signed-in user.
+ */
+export async function deletePublicUpload(user: User, uploadId: string): Promise<boolean> {
+  const ownerId = sanitizeDocId(user.uid, 'user');
+  const safeUploadId = sanitizeDocId(uploadId, 'upload');
+  let removed = false;
+
+  try {
+    const uKey = sanitizeRtdbKey(ownerId);
+    const idKey = sanitizeRtdbKey(safeUploadId);
+    await Promise.all([
+      rtdbRemove(rtdbRef(rtdb, `publicUploads/${idKey}`)),
+      rtdbRemove(rtdbRef(rtdb, `userUploads/${uKey}/${idKey}`)),
+    ]);
+    removed = true;
+  } catch (err) {
+    console.warn('RTDB upload delete skipped:', err);
+  }
+
+  if (user.emailVerified) {
+    try {
+      await deleteDoc(doc(db, 'publicUploads', safeUploadId));
+      removed = true;
+    } catch (err) {
+      console.warn('Cloud upload delete skipped:', err);
+    }
+  }
+
+  return removed;
+}
+
+/**
+ * Searches files, documents, notes, and handwriting sheets uploaded by FocusX users.
+ * Always includes the uploader's @username and display name on every returned item.
+ */
+export async function searchCommunityUploads(
+  rawQuery: string,
+  filterKind?: 'all' | PublicUploadKind
+): Promise<PublicUploadItem[]> {
+  const cleaned = rawQuery.trim().toLowerCase().replace(/^@+/, '');
+  const merged = new Map<string, PublicUploadItem>();
+
+  const [cloudItems, rtdbItems] = await Promise.all([
+    (async (): Promise<PublicUploadItem[]> => {
+      try {
+        const q = query(
+          collection(db, 'publicUploads'),
+          where('isPublic', '==', true),
+          limit(100)
+        );
+        const snap = await getDocs(q);
+        const out: PublicUploadItem[] = [];
+        snap.docs.forEach((d) => {
+          const parsed = normalizeUploadDoc(d.data() as Record<string, unknown>, d.id);
+          if (parsed && parsed.isPublic) out.push(parsed);
+        });
+        return out;
+      } catch {
+        return [];
+      }
+    })(),
+    (async (): Promise<PublicUploadItem[]> => {
+      try {
+        const snap = await rtdbGet(rtdbRef(rtdb, 'publicUploads'));
+        if (!snap.exists()) return [];
+        const obj = snap.val() as Record<string, Record<string, unknown>> | null;
+        if (!obj || typeof obj !== 'object') return [];
+        const out: PublicUploadItem[] = [];
+        Object.entries(obj).forEach(([key, val]) => {
+          if (val && typeof val === 'object') {
+            const parsed = normalizeUploadDoc(val, key);
+            if (parsed && parsed.isPublic) out.push(parsed);
+          }
+        });
+        return out;
+      } catch {
+        return [];
+      }
+    })(),
+  ]);
+
+  [...cloudItems, ...rtdbItems].forEach((item) => {
+    const existing = merged.get(item.id);
+    if (!existing || (!existing.downloadURL && item.downloadURL)) {
+      merged.set(item.id, item);
+    }
+  });
+
+  let all = Array.from(merged.values());
+  if (filterKind && filterKind !== 'all') {
+    all = all.filter((item) => item.kind === filterKind);
+  }
+
+  if (!cleaned) {
+    return all.sort((a, b) => b.createdAtMs - a.createdAtMs).slice(0, 24);
+  }
+
+  const scored = all
+    .map((item) => {
+      const title = item.title.toLowerCase();
+      const fileName = item.fileName.toLowerCase();
+      const subject = item.subject.toLowerCase();
+      const subtitle = item.subtitle.toLowerCase();
+      const content = item.content.toLowerCase();
+      const uname = item.ownerUsername.toLowerCase();
+      const oname = item.ownerName.toLowerCase();
+
+      let score = 0;
+      if (title === cleaned || fileName === cleaned) score = 100;
+      else if (title.startsWith(cleaned) || fileName.startsWith(cleaned)) score = 85;
+      else if (title.includes(cleaned) || fileName.includes(cleaned)) score = 70;
+      else if (subject.includes(cleaned)) score = 55;
+      else if (subtitle.includes(cleaned)) score = 45;
+      else if (uname.includes(cleaned) || oname.includes(cleaned)) score = 35;
+      else if (content.includes(cleaned)) score = 25;
+
+      return { item, score };
+    })
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score || b.item.createdAtMs - a.item.createdAtMs);
+
+  return scored.slice(0, 30).map((entry) => entry.item);
+}
+
+/**
+ * Fetches all public files, documents, notes, and handwriting sheets uploaded by a specific user
+ * for display inside Profile > Uploads.
+ */
+export async function fetchUserUploads(targetUid: string): Promise<PublicUploadItem[]> {
+  const safeUid = sanitizeDocId(targetUid, 'user');
+  const merged = new Map<string, PublicUploadItem>();
+
+  const [rtdbDirect, cloudAll] = await Promise.all([
+    (async (): Promise<PublicUploadItem[]> => {
+      try {
+        const snap = await rtdbGet(rtdbRef(rtdb, `userUploads/${sanitizeRtdbKey(safeUid)}`));
+        if (!snap.exists()) return [];
+        const obj = snap.val() as Record<string, Record<string, unknown>> | null;
+        if (!obj || typeof obj !== 'object') return [];
+        const out: PublicUploadItem[] = [];
+        Object.entries(obj).forEach(([key, val]) => {
+          if (val && typeof val === 'object') {
+            const parsed = normalizeUploadDoc(val, key);
+            if (parsed && parsed.ownerId === safeUid) out.push(parsed);
+          }
+        });
+        return out;
+      } catch {
+        return [];
+      }
+    })(),
+    (async (): Promise<PublicUploadItem[]> => {
+      try {
+        const q = query(
+          collection(db, 'publicUploads'),
+          where('isPublic', '==', true),
+          limit(100)
+        );
+        const snap = await getDocs(q);
+        const out: PublicUploadItem[] = [];
+        snap.docs.forEach((d) => {
+          const parsed = normalizeUploadDoc(d.data() as Record<string, unknown>, d.id);
+          if (parsed && parsed.ownerId === safeUid) out.push(parsed);
+        });
+        return out;
+      } catch {
+        return [];
+      }
+    })(),
+  ]);
+
+  [...cloudAll, ...rtdbDirect].forEach((item) => {
+    const existing = merged.get(item.id);
+    if (!existing || (!existing.downloadURL && item.downloadURL)) {
+      merged.set(item.id, item);
+    }
+  });
+
+  return Array.from(merged.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+

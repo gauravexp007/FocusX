@@ -162,7 +162,7 @@ export interface BookContentPage {
   calloutQuote?: string;
 }
 
-export type NoteField = 'STEM' | 'Medicine & Bio' | 'CS & AI' | 'Humanities' | 'Economics';
+export type NoteField = 'STEM' | 'Medicine & Bio' | 'Computer Science' | 'Humanities' | 'Economics';
 export type NoteFormat = 'Cornell Format' | 'Quick Ref' | 'Mind Map' | 'Lecture Synthesis';
 
 export interface StudyNote {

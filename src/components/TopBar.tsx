@@ -1,7 +1,29 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Command, Flame, Home, Menu, Moon, Search, Sun, Timer } from 'lucide-react';
+import {
+  BookOpen,
+  Command,
+  File,
+  FileText,
+  Flame,
+  Home,
+  Loader2,
+  Menu,
+  Moon,
+  PenTool,
+  Search,
+  Sun,
+  Timer,
+  User,
+} from 'lucide-react';
 import { SectionId } from '../types';
+import {
+  formatFileSize,
+  PublicUploadItem,
+  PublicUserProfile,
+  searchCommunityUploads,
+  searchUsersByUsername,
+} from '../utils/socialService';
 import { ScholarAvatar } from './BookCoverArt';
 import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
 
@@ -24,8 +46,11 @@ interface TopBarProps {
   timerRunning: boolean;
   timerFormatted: string;
   userPhotoURL?: string | null;
+  currentUserId?: string | null;
   isAuthenticated?: boolean;
   onOpenAuthModal?: (mode?: 'login' | 'signup') => void;
+  onSelectUserProfile?: (uid: string) => void;
+  onSelectCommunityUpload?: (item: PublicUploadItem) => void;
 }
 
 const SECTION_TITLES: Record<SectionId, string> = {
@@ -38,6 +63,13 @@ const SECTION_TITLES: Record<SectionId, string> = {
   handwriting: 'Text to Handwriting',
   games: 'Mind & Logic Games',
   profile: 'Profile & Preferences',
+};
+
+const UPLOAD_KIND_LABEL: Record<PublicUploadItem['kind'], string> = {
+  note: 'Note',
+  document: 'Document',
+  file: 'File',
+  handwriting: 'Handwriting',
 };
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -59,9 +91,66 @@ export const TopBar: React.FC<TopBarProps> = ({
   timerRunning,
   timerFormatted,
   userPhotoURL,
+  currentUserId,
   isAuthenticated,
   onOpenAuthModal,
+  onSelectUserProfile,
+  onSelectCommunityUpload,
 }) => {
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [userResults, setUserResults] = useState<PublicUserProfile[]>([]);
+  const [uploadResults, setUploadResults] = useState<PublicUploadItem[]>([]);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    return () => window.removeEventListener('mousedown', onPointerDown);
+  }, []);
+
+  useEffect(() => {
+    const q = globalSearch.trim();
+    if (!q || !searchFocused) {
+      setUserResults([]);
+      setUploadResults([]);
+      setSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearching(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const [users, uploads] = await Promise.all([
+          searchUsersByUsername(q),
+          searchCommunityUploads(q),
+        ]);
+        if (cancelled) return;
+        setUserResults(users.slice(0, 5));
+        setUploadResults(uploads.slice(0, 6));
+      } catch {
+        if (!cancelled) {
+          setUserResults([]);
+          setUploadResults([]);
+        }
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [globalSearch, searchFocused]);
+
+  const showDropdown = searchFocused && globalSearch.trim().length > 0;
+
   return (
     <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu fx-workspace-glass transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
       <div className="h-full w-full px-4 lg:px-6 flex items-center justify-between gap-4">
@@ -117,16 +206,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
         </div>
 
-        {/* Zone 2: Interactive Search & Command Palette Launcher */}
-        <div className="flex-1 max-w-md hidden md:flex items-center">
+        {/* Zone 2: Unified Search for Users (@username), Notes, Files & Documents */}
+        <div ref={searchContainerRef} className="relative flex-1 max-w-md hidden md:flex items-center">
           <div className="w-full flex items-center fx-neu-inset px-3.5 py-2 rounded-xl focus-within:ring-2 focus-within:ring-[#A3265B]/35 dark:focus-within:ring-[#F56498]/40 transition-all">
             <Search className="w-4 h-4 text-[#8A7177] dark:text-[#9D8F99] mr-2.5 shrink-0" />
             <input
               type="text"
               value={globalSearch}
-              onChange={(e) => onGlobalSearchChange(e.target.value)}
-              placeholder="Search tasks, books, notes..."
-              aria-label="Search workspace"
+              onFocus={() => setSearchFocused(true)}
+              onChange={(e) => {
+                onGlobalSearchChange(e.target.value);
+                setSearchFocused(true);
+              }}
+              placeholder="Search users (@username), notes, files, tasks..."
+              aria-label="Search users, notes, files, and workspace"
               className="w-full bg-transparent border-0 outline-none text-sm text-[#1F1A1E] dark:text-[#F5EFF3] placeholder:text-[#8A7177] dark:placeholder:text-[#847782]"
             />
             {globalSearch ? (
@@ -149,6 +242,152 @@ export const TopBar: React.FC<TopBarProps> = ({
               </button>
             )}
           </div>
+
+          <AnimatePresence>
+            {showDropdown && (
+              <motion.div
+                initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                transition={{ duration: 0.18, ease: FLOW_EASE }}
+                className="absolute top-[calc(100%+8px)] left-0 right-0 z-50 rounded-2xl fx-card shadow-2xl border border-[#EAE0E5] dark:border-[#342D3E] overflow-hidden max-h-[420px] overflow-y-auto"
+              >
+                {searching ? (
+                  <div className="px-4 py-5 flex items-center justify-center gap-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A3265B] dark:text-[#FFB1C6]" />
+                    <span>Searching users, notes, and uploaded files...</span>
+                  </div>
+                ) : userResults.length === 0 && uploadResults.length === 0 ? (
+                  <div className="px-4 py-5 text-center text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                    No matching users or shared uploads for &ldquo;{globalSearch.trim()}&rdquo;.
+                  </div>
+                ) : (
+                  <div className="p-2 flex flex-col gap-2">
+                    {userResults.length > 0 && (
+                      <div>
+                        <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8A7177] dark:text-[#9D8F99]">
+                          Users
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          {userResults.map((u) => {
+                            const isMe = currentUserId && u.uid === currentUserId;
+                            return (
+                              <button
+                                key={u.uid}
+                                type="button"
+                                onClick={() => {
+                                  setSearchFocused(false);
+                                  onSelectUserProfile?.(u.uid);
+                                }}
+                                className="w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left hover:bg-[#FCF1F6] dark:hover:bg-[#272132] transition-colors cursor-pointer"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {u.photoURL ? (
+                                    <img
+                                      src={u.photoURL}
+                                      alt={u.displayName}
+                                      referrerPolicy="no-referrer"
+                                      className="w-8 h-8 rounded-full object-cover shrink-0"
+                                    />
+                                  ) : (
+                                    <ScholarAvatar name={u.displayName || u.username} size="sm" tone="rose" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                                      {u.displayName}
+                                      {isMe && (
+                                        <span className="ml-1.5 text-[10px] font-medium text-[#A3265B] dark:text-[#FFB1C6]">
+                                          (You)
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
+                                      @{u.username}
+                                      {u.institution ? ` · ${u.institution}` : ''}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="text-[10px] font-semibold text-[#006948] dark:text-[#6EE7B7] shrink-0 whitespace-nowrap">
+                                  View Uploads →
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {uploadResults.length > 0 && (
+                      <div>
+                        <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[#8A7177] dark:text-[#9D8F99]">
+                          Uploaded Notes, Documents &amp; Files
+                        </div>
+                        <div className="flex flex-col gap-1">
+                          {uploadResults.map((item) => {
+                            const sizeText = formatFileSize(item.sizeBytes);
+                            const KindIcon =
+                              item.kind === 'document'
+                                ? BookOpen
+                                : item.kind === 'file'
+                                ? File
+                                : item.kind === 'handwriting'
+                                ? PenTool
+                                : FileText;
+                            return (
+                              <div
+                                key={item.id}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => {
+                                  setSearchFocused(false);
+                                  onSelectCommunityUpload?.(item);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setSearchFocused(false);
+                                    onSelectCommunityUpload?.(item);
+                                  }
+                                }}
+                                className="w-full px-2.5 py-2 rounded-xl flex items-start gap-2.5 text-left hover:bg-[#FCF1F6] dark:hover:bg-[#272132] transition-colors cursor-pointer"
+                              >
+                                <div className="w-8 h-8 rounded-lg fx-neu-inset flex items-center justify-center text-[#A3265B] dark:text-[#FFB1C6] shrink-0 mt-0.5">
+                                  <KindIcon className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                                    {item.title}
+                                  </div>
+                                  <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
+                                    {UPLOAD_KIND_LABEL[item.kind]}
+                                    {item.subject ? ` · ${item.subject}` : ''}
+                                    {sizeText ? ` · ${sizeText}` : item.pages ? ` · ${item.pages} pgs` : ''}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSearchFocused(false);
+                                      onSelectUserProfile?.(item.ownerId);
+                                    }}
+                                    className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[#006948] dark:text-[#6EE7B7] hover:underline cursor-pointer"
+                                  >
+                                    <User className="w-3 h-3 shrink-0" />
+                                    Uploaded by{' '}
+                                    {item.ownerUsername ? `@${item.ownerUsername}` : item.ownerName}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         {/* Zone 3: Landing Shortcut + Streak + Theme Switch + Focus CTA + Profile */}

@@ -302,7 +302,7 @@ Course: CHEM-131 | Verified Peer Guide
     id: 'note-2',
     title: 'Algorithms & Time Complexity (Big-O)',
     subtitle: 'Space-time matrix for dynamic programming, sorting, and binary heaps.',
-    field: 'CS & AI',
+    field: 'Computer Science',
     format: 'Quick Ref',
     pages: 4,
     author: 'Marcus C.',

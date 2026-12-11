@@ -445,6 +445,103 @@
         "isPublic",
         "createdAt"
       ]
+    },
+    "PublicUpload": {
+      "title": "PublicUpload",
+      "description": "Searchable note, document, study file, or handwriting sheet published by a FocusX user so other users can search it directly or browse it under Profile > Uploads.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["note", "document", "file", "handwriting"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subtitle": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "pages": {
+          "type": "number"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 18000
+        },
+        "downloadURL": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "ownerUsername",
+        "ownerName",
+        "ownerPhoto",
+        "kind",
+        "title",
+        "subtitle",
+        "subject",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "pages",
+        "content",
+        "downloadURL",
+        "isPublic",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -454,11 +551,15 @@
     },
     "/publicProfiles/{userId}": {
       "schema": { "$ref": "#/entities/PublicProfile" },
-      "description": "PII-isolated searchable public profile card for Instagram-style username search and profile viewing."
+      "description": "PII-isolated searchable public profile card for username search and profile viewing."
     },
     "/follows/{followId}": {
       "schema": { "$ref": "#/entities/FollowRelation" },
       "description": "Directed social follow relationship edges keyed by {followerId}_{followingId}."
+    },
+    "/publicUploads/{uploadId}": {
+      "schema": { "$ref": "#/entities/PublicUpload" },
+      "description": "Searchable public study notes, documents, files, and handwriting sheets uploaded by FocusX users."
     },
     "/usernames/{username}": {
       "schema": { "$ref": "#/entities/UsernameReservation" },

@@ -4,9 +4,11 @@ import {
   Award,
   Bookmark,
   BookmarkCheck,
+  BookOpen,
   Check,
   Copy,
   Download,
+  File,
   FileCode2,
   FileText,
   FileUp,
@@ -14,6 +16,7 @@ import {
   Grid,
   Link2,
   List,
+  Loader2,
   PenTool,
   Plus,
   Search,
@@ -21,10 +24,12 @@ import {
   Star,
   ThumbsUp,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 import { NoteField, NoteFormat, StudyNote } from '../types';
 import { buildShareableNoteUrl, downloadStudyNote } from '../utils/noteSharing';
+import { formatFileSize, PublicUploadItem, searchCommunityUploads } from '../utils/socialService';
 import { NotePreviewArt, ScholarAvatar } from './BookCoverArt';
 import { DownloadMenu } from './DownloadMenu';
 import {
@@ -46,11 +51,22 @@ interface NotesExplorerSectionProps {
   onAddNote: (note: Omit<StudyNote, 'id'>) => StudyNote;
   onSendToHandwriting: (note: StudyNote) => void;
   onFileUploaded?: (file: File, noteId: string) => void;
+  currentAuthorName?: string;
+  currentInstitution?: string;
+  onOpenUserProfile?: (uid: string) => void;
+  onOpenCommunityUpload?: (item: PublicUploadItem) => void;
   onNotify: (msg: string) => void;
 }
 
-const FIELDS: Array<'All' | NoteField> = ['All', 'STEM', 'Medicine & Bio', 'CS & AI', 'Economics', 'Humanities'];
+const FIELDS: Array<'All' | NoteField> = ['All', 'STEM', 'Medicine & Bio', 'Computer Science', 'Economics', 'Humanities'];
 const FORMATS: Array<'All' | NoteFormat> = ['All', 'Cornell Format', 'Quick Ref', 'Mind Map', 'Lecture Synthesis'];
+
+const COMMUNITY_KIND_LABELS: Record<PublicUploadItem['kind'], string> = {
+  note: 'Study Note',
+  document: 'Document',
+  file: 'Uploaded File',
+  handwriting: 'Handwriting Sheet',
+};
 
 const TOP_CONTRIBUTORS = [
   { name: 'Siddharth Rao', meta: "MIT '25 · 8 Notes", karma: '+1.4k', tone: 'emerald' as const },
@@ -69,6 +85,10 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   onAddNote,
   onSendToHandwriting,
   onFileUploaded,
+  currentAuthorName,
+  currentInstitution,
+  onOpenUserProfile,
+  onOpenCommunityUpload,
   onNotify,
 }) => {
   const [selectedField, setSelectedField] = useState<'All' | NoteField>('All');
@@ -88,6 +108,8 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   const [newFormat, setNewFormat] = useState<NoteFormat>('Cornell Format');
   const [newContent, setNewContent] = useState('');
   const [importedFile, setImportedFile] = useState<File | null>(null);
+  const [communityUploads, setCommunityUploads] = useState<PublicUploadItem[]>([]);
+  const [loadingCommunity, setLoadingCommunity] = useState(false);
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -98,6 +120,28 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
   }, [initialOpenNote, onClearInitialOpenNote]);
 
   const effectiveSearch = (localSearch || globalSearch).trim().toLowerCase();
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingCommunity(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const results = await searchCommunityUploads(effectiveSearch);
+        if (!cancelled) {
+          setCommunityUploads(results);
+        }
+      } catch {
+        if (!cancelled) setCommunityUploads([]);
+      } finally {
+        if (!cancelled) setLoadingCommunity(false);
+      }
+    }, effectiveSearch ? 200 : 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [effectiveSearch, notes.length]);
 
   const filteredNotes = useMemo(() => {
     const list = notes.filter((n) => {
@@ -173,7 +217,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
     const previewMap: Record<NoteField, StudyNote['previewVariant']> = {
       STEM: 'chem',
       'Medicine & Bio': 'bio',
-      'CS & AI': 'algo',
+      'Computer Science': 'algo',
       Economics: 'econ',
       Humanities: 'calc',
     };
@@ -183,8 +227,8 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
       field: newField,
       format: newFormat,
       pages: Math.max(1, Math.ceil(newContent.length / 600)),
-      author: 'Alex Vance',
-      institution: 'Stanford',
+      author: currentAuthorName?.trim() || 'FocusX Scholar',
+      institution: currentInstitution?.trim() || 'FocusX Workspace',
       rating: 5.0,
       ratingCount: 1,
       downloads: 1,
@@ -249,7 +293,7 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
               type="text"
               value={localSearch}
               onChange={(e) => setLocalSearch(e.target.value)}
-              placeholder="Search study notes, courses (CS161, BioChem, Econ 102)..."
+              placeholder="Search study notes, files, documents, courses, or @username..."
               className="w-full bg-transparent text-xs text-[#1F1A1E] dark:text-[#F5EFF3] placeholder:text-[#8A7177] outline-none"
             />
           </div>
@@ -322,8 +366,93 @@ export const NotesExplorerSection: React.FC<NotesExplorerSectionProps> = ({
 
       {/* Main Split */}
       <motion.div variants={flowItem} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Guides */}
-        <div className="lg:col-span-8 flex flex-col gap-4">
+        {/* Left: Community Uploads + Study Guides */}
+        <div className="lg:col-span-8 flex flex-col gap-5">
+          {(loadingCommunity || communityUploads.length > 0) && (
+            <section className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                <span className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                  {effectiveSearch
+                    ? `Matching User Uploads (${communityUploads.length})`
+                    : `Shared by FocusX Users (${communityUploads.length})`}
+                </span>
+                <span>Click any uploader to view all their Profile &gt; Uploads</span>
+              </div>
+
+              {loadingCommunity && communityUploads.length === 0 ? (
+                <div className="fx-card rounded-2xl p-6 flex items-center justify-center gap-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#A3265B] dark:text-[#FFB1C6]" />
+                  <span>Searching user uploads...</span>
+                </div>
+              ) : (
+                <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 gap-3.5' : 'flex flex-col gap-3'}>
+                  {communityUploads.slice(0, effectiveSearch ? 12 : 4).map((item) => {
+                    const sizeText = formatFileSize(item.sizeBytes);
+                    const KindIcon =
+                      item.kind === 'document'
+                        ? BookOpen
+                        : item.kind === 'file'
+                        ? File
+                        : item.kind === 'handwriting'
+                        ? PenTool
+                        : FileText;
+                    return (
+                      <motion.article
+                        key={item.id}
+                        whileHover={{ y: -2 }}
+                        transition={FLOW_SPRING}
+                        onClick={() => onOpenCommunityUpload?.(item)}
+                        className="group fx-card hover:border-[#A3265B]/50 dark:hover:border-[#F56498]/50 rounded-2xl p-4 flex flex-col justify-between gap-3 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl fx-neu-inset flex items-center justify-center text-[#A3265B] dark:text-[#FFB1C6] shrink-0">
+                            <KindIcon className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
+                              <strong className="font-semibold text-[#006948] dark:text-[#6EE7B7]">
+                                {COMMUNITY_KIND_LABELS[item.kind]}
+                              </strong>
+                              {item.subject ? ` · ${item.subject}` : ''}
+                              {sizeText ? ` · ${sizeText}` : item.pages ? ` · ${item.pages} pgs` : ''}
+                            </div>
+                            <h3 className="font-display text-sm font-bold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#A3265B] dark:group-hover:text-[#FFB1C6] transition-colors line-clamp-1 mt-0.5">
+                              {item.title}
+                            </h3>
+                            {(item.subtitle || item.fileName) && (
+                              <p className="text-xs text-[#574146] dark:text-[#B5A8B2] mt-1 line-clamp-2">
+                                {item.subtitle || item.fileName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-[#F0E5EB] dark:border-[#2B2533] flex items-center justify-between gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenUserProfile?.(item.ownerId);
+                            }}
+                            className="inline-flex items-center gap-1.5 min-w-0 font-semibold text-[#006948] dark:text-[#6EE7B7] hover:underline cursor-pointer"
+                          >
+                            <User className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">
+                              Uploaded by {item.ownerUsername ? `@${item.ownerUsername}` : item.ownerName}
+                            </span>
+                          </button>
+                          <span className="text-[11px] font-semibold text-[#A3265B] dark:text-[#FFB1C6] shrink-0 whitespace-nowrap">
+                            Open →
+                          </span>
+                        </div>
+                      </motion.article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
             <span className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
               High-Yield Study Guides ({filteredNotes.length})

@@ -799,7 +799,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         </h2>
                         <p className="text-sm text-[#4F4759] mt-1.5">
                           {mode === 'login'
-                            ? 'Sign in with Firebase to sync your focus sessions, tasks, and profile.'
+                            ? 'Sign in to sync your focus sessions, tasks, notes, and profile.'
                             : 'Claim your unique @username and join FocusX.'}
                         </p>
                       </div>

@@ -56,6 +56,7 @@ import { ProfileSection } from './components/ProfileSection';
 import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
 import { SiteProfileModal } from './components/SiteProfileModal';
+import { UploadDetailModal } from './components/UploadDetailModal';
 import { useFirebaseAuth } from './contexts/FirebaseAuthContext';
 import {
   createCloudFocusLog,
@@ -83,7 +84,12 @@ import {
   saveTaskToRTDB,
   uploadUserFileToFirebase,
 } from './utils/realtimeDbSync';
-import { syncPublicProfileToCloud } from './utils/socialService';
+import {
+  deletePublicUpload,
+  publishPublicUpload,
+  PublicUploadItem,
+  syncPublicProfileToCloud,
+} from './utils/socialService';
 
 function usePersistentState<T>(key: string, initialValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [state, setState] = useState<T>(() => {
@@ -135,6 +141,8 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'signup'>('login');
   const [siteProfileOpen, setSiteProfileOpen] = useState(false);
+  const [profileTargetUserId, setProfileTargetUserId] = useState<string | null>(null);
+  const [globalUploadDetail, setGlobalUploadDetail] = useState<PublicUploadItem | null>(null);
   const [pendingTargetSection, setPendingTargetSection] = useState<SectionId | null>(null);
   const [pendingSharedNote, setPendingSharedNote] = useState<StudyNote | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -486,7 +494,7 @@ export default function App() {
     setActiveSection(dest);
     setShowLanding(false);
     lenisScrollTo(0, { immediate: true });
-    showToast('Welcome to FocusX! Signed in to your Firebase account.');
+    showToast('Welcome to FocusX! You are now signed in.');
   }, [activeSection, pendingTargetSection, showToast]);
 
   const handleOpenLanding = useCallback(() => {
@@ -496,6 +504,12 @@ export default function App() {
 
   const handleNavigate = useCallback((sec: SectionId) => {
     setActiveSection(sec);
+    lenisScrollTo(0, { duration: 0.95 });
+  }, []);
+
+  const handleOpenUserProfile = useCallback((uid: string) => {
+    setProfileTargetUserId(uid);
+    setActiveSection('profile');
     lenisScrollTo(0, { duration: 0.95 });
   }, []);
 
@@ -650,7 +664,7 @@ export default function App() {
           streakDays: 14,
         });
 
-        showToast('Saved and synced your FocusX profile to Firebase Database.');
+        showToast('Saved and synced your FocusX profile.');
         return { ok: true, savedUsername: cleanedUsername || undefined };
       }
 
@@ -747,10 +761,20 @@ export default function App() {
       setBooks((prev) => [newBook, ...prev]);
       if (user) {
         void saveBookToRTDB(user.uid, newBook);
+        void publishPublicUpload(user, preferences, {
+          id: newBook.id,
+          kind: 'document',
+          title: newBook.title,
+          subtitle: `By ${newBook.author} · ${newBook.totalPages} pages`,
+          subject: newBook.category || 'Reading',
+          fileName: newBook.fileName || '',
+          pages: newBook.totalPages,
+          content: `${newBook.title} by ${newBook.author} (${newBook.category || 'Reading'}) — ${newBook.totalPages} pages.`,
+        });
       }
-      showToast(`Added "${newBook.title}" to your bookshelf.`);
+      showToast(`Added "${newBook.title}" to your bookshelf and Profile Uploads.`);
     },
-    [setBooks, showToast, user]
+    [preferences, setBooks, showToast, user]
   );
 
   const handleSyncBookState = useCallback(
@@ -843,10 +867,61 @@ export default function App() {
     setNotes((prev) => [created, ...prev]);
     if (user) {
       void saveNoteToRTDB(user.uid, created);
+      void publishPublicUpload(user, preferences, {
+        id: created.id,
+        kind: 'note',
+        title: created.title,
+        subtitle: created.subtitle,
+        subject: created.field,
+        pages: created.pages,
+        content: created.content,
+      });
     }
-    showToast(`Published "${newNote.title}" — shareable link ready!`);
+    showToast(`Published "${newNote.title}" to Notes & your Profile Uploads.`);
     return created;
   };
+
+  const handleSaveUploadToMyNotes = useCallback(
+    (item: PublicUploadItem) => {
+      const uploaderLabel = item.ownerUsername ? `@${item.ownerUsername}` : item.ownerName;
+      const savedNote: StudyNote = {
+        id: `note-saved-${Date.now()}`,
+        title: item.title,
+        subtitle: item.subtitle || `Uploaded by ${uploaderLabel}`,
+        field:
+          item.subject === 'STEM' ||
+          item.subject === 'Medicine & Bio' ||
+          item.subject === 'Computer Science' ||
+          item.subject === 'Economics' ||
+          item.subject === 'Humanities'
+            ? item.subject
+            : 'STEM',
+        format: 'Lecture Synthesis',
+        pages: item.pages || 1,
+        author: uploaderLabel,
+        institution: 'FocusX Community',
+        rating: 5.0,
+        ratingCount: 1,
+        downloads: 1,
+        upvotes: 1,
+        saved: true,
+        collection: 'Saved from Community',
+        updatedAt: 'Just now',
+        previewVariant: 'algo',
+        content:
+          item.content ||
+          (item.downloadURL
+            ? `Uploaded by ${uploaderLabel}\nFile: ${item.fileName || item.title}\nDownload: ${item.downloadURL}`
+            : `Uploaded by ${uploaderLabel}`),
+      };
+      setNotes((prev) => [savedNote, ...prev]);
+      if (user) {
+        void saveNoteToRTDB(user.uid, savedNote);
+      }
+      showToast(`Saved "${item.title}" to your Notes.`);
+    },
+    [setNotes, showToast, user]
+  );
 
   const handleSendNoteToHandwriting = (note: StudyNote) => {
     setHwText(note.content);
@@ -881,8 +956,17 @@ export default function App() {
     setArtifacts((prev) => [newArt, ...prev.slice(0, 7)]);
     if (user) {
       void saveArtifactToRTDB(user.uid, newArt);
+      void publishPublicUpload(user, preferences, {
+        id: newArt.id,
+        kind: 'handwriting',
+        title: newArt.title,
+        subtitle: `${newArt.pages} handwritten pages`,
+        subject: newArt.subject,
+        pages: newArt.pages,
+        content: newArt.text,
+      });
     }
-    showToast(`Saved "${title}" to your FocusX Handwriting Studio sheets.`);
+    showToast(`Saved "${title}" to Handwriting Studio and Profile Uploads.`);
   };
 
   const handleUpdateGameScores: React.Dispatch<React.SetStateAction<GameScores>> = useCallback(
@@ -902,11 +986,74 @@ export default function App() {
     async (file: File, category: 'book' | 'note', relatedItemId: string) => {
       if (!user) return;
       const rec = await uploadUserFileToFirebase(user.uid, file, category, relatedItemId);
+      const isTextLike =
+        file.type.startsWith('text/') || /\.(md|txt|csv|json)$/i.test(file.name);
+      let excerpt = rec?.textExcerpt || '';
+      if (!excerpt && isTextLike && file.size <= 400_000) {
+        try {
+          excerpt = (await file.text()).slice(0, 16000);
+        } catch {
+          // ignore read fallback error
+        }
+      }
+      await publishPublicUpload(user, preferences, {
+        id: `${relatedItemId}_file`,
+        kind: category === 'book' ? 'document' : 'file',
+        title: file.name.replace(/\.[^.]+$/, '') || file.name,
+        subtitle: `Uploaded ${category === 'book' ? 'document' : 'file'} · ${file.name}`,
+        subject: category === 'book' ? 'Reading' : 'Study Notes',
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+        content: excerpt,
+        downloadURL: rec?.downloadURL || '',
+      });
       if (rec?.downloadURL) {
-        showToast(`Uploaded "${file.name}" to Firebase Cloud.`);
+        showToast(`Uploaded "${file.name}" to your FocusX Uploads.`);
       }
     },
-    [showToast, user]
+    [preferences, showToast, user]
+  );
+
+  const handleQuickUploadFile = useCallback(
+    async (file: File): Promise<PublicUploadItem | null> => {
+      if (!user) return null;
+      const uploadId = `file-${Date.now()}`;
+      const isDoc = /\.(pdf|doc|docx|epub|ppt|pptx)$/i.test(file.name);
+      const isNote = /\.(md|txt)$/i.test(file.name);
+      const rec = await uploadUserFileToFirebase(
+        user.uid,
+        file,
+        isDoc ? 'book' : 'note',
+        uploadId
+      );
+      let textContent = rec?.textExcerpt || '';
+      if (!textContent && (isNote || file.type.startsWith('text/')) && file.size <= 400_000) {
+        try {
+          textContent = (await file.text()).slice(0, 16000);
+        } catch {
+          // ignore
+        }
+      }
+      const published = await publishPublicUpload(user, preferences, {
+        id: uploadId,
+        kind: isDoc ? 'document' : isNote ? 'note' : 'file',
+        title: file.name.replace(/\.[^.]+$/, '') || file.name,
+        subtitle: `Uploaded file · ${file.name}`,
+        subject: preferences.major || 'Study',
+        fileName: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        sizeBytes: file.size,
+        pages: textContent ? Math.max(1, Math.ceil(textContent.length / 650)) : 1,
+        content: textContent,
+        downloadURL: rec?.downloadURL || '',
+      });
+      if (published) {
+        showToast(`Uploaded "${file.name}" to your Profile > Uploads.`);
+      }
+      return published;
+    },
+    [preferences, showToast, user]
   );
 
   const handleResetAllData = () => {
@@ -1064,16 +1211,16 @@ export default function App() {
           globalSearch={globalSearch}
           onGlobalSearchChange={(q) => {
             setGlobalSearch(q);
-            if (q.trim() && activeSection === 'overview') {
-              setActiveSection('notes');
-            }
           }}
           activeSection={activeSection}
           timerRunning={timerRunning}
           timerFormatted={formatShortClock(timerSecondsLeft)}
           userPhotoURL={user?.photoURL ?? null}
+          currentUserId={user?.uid ?? null}
           isAuthenticated={Boolean(user)}
           onOpenAuthModal={handleOpenAuthModal}
+          onSelectUserProfile={handleOpenUserProfile}
+          onSelectCommunityUpload={(item) => setGlobalUploadDetail(item)}
         />
 
         <Sidebar
@@ -1222,6 +1369,14 @@ export default function App() {
                     onFileUploaded={(file, noteId) =>
                       void handleUploadFileToCloud(file, 'note', noteId)
                     }
+                    currentAuthorName={
+                      preferences.username
+                        ? `@${preferences.username}`
+                        : preferences.studentName || user?.displayName || 'FocusX Scholar'
+                    }
+                    currentInstitution={preferences.institution || 'FocusX Workspace'}
+                    onOpenUserProfile={handleOpenUserProfile}
+                    onOpenCommunityUpload={(item) => setGlobalUploadDetail(item)}
                     onNotify={showToast}
                   />
                 )}
@@ -1266,6 +1421,10 @@ export default function App() {
                     totalPulse={gameScores.totalPulse}
                     notes={notes}
                     artifacts={artifacts}
+                    initialViewUserId={profileTargetUserId}
+                    onClearInitialViewUser={() => setProfileTargetUserId(null)}
+                    onQuickUploadFile={handleQuickUploadFile}
+                    onSaveUploadToMyNotes={handleSaveUploadToMyNotes}
                     onResetAllData={handleResetAllData}
                     onNotify={showToast}
                     firebaseUser={
@@ -1343,6 +1502,7 @@ export default function App() {
         onOpenAuthModal={handleOpenAuthModal}
         onOpenWorkspace={() => handleEnterWorkspace('overview')}
         onSignOut={handleSignOut}
+        onSaveUploadToMyNotes={handleSaveUploadToMyNotes}
         totalNotes={notes.length + artifacts.length}
         totalHours={totalLoggedHours}
         streakDays={14}
@@ -1356,6 +1516,29 @@ export default function App() {
                 emailVerified: user.emailVerified,
               }
             : null
+        }
+      />
+
+      {/* Global Uploaded Note / Document / File Viewer Modal */}
+      <UploadDetailModal
+        item={globalUploadDetail}
+        onClose={() => setGlobalUploadDetail(null)}
+        currentUserId={user?.uid ?? null}
+        onViewUploaderProfile={(uid) => {
+          setGlobalUploadDetail(null);
+          handleOpenUserProfile(uid);
+        }}
+        onSaveToMyNotes={(item) => {
+          handleSaveUploadToMyNotes(item);
+        }}
+        onDeleteUpload={
+          user
+            ? async (uploadId) => {
+                await deletePublicUpload(user, uploadId);
+                setGlobalUploadDetail(null);
+                showToast('Removed upload from your Profile > Uploads.');
+              }
+            : undefined
         }
       />
 

@@ -8,8 +8,10 @@ import {
   Clock,
   Eye,
   EyeOff,
+  File,
   FileText,
   Flame,
+  FolderOpen,
   Globe,
   GraduationCap,
   Grid3X3,
@@ -19,6 +21,7 @@ import {
   MapPin,
   Moon,
   Pencil,
+  PenTool,
   Phone,
   RotateCcw,
   Save,
@@ -26,6 +29,7 @@ import {
   Sparkles,
   Sun,
   Target,
+  Upload,
   UserCheck,
   UserPlus,
   X,
@@ -40,17 +44,23 @@ import {
   UsernameAvailability,
 } from '../utils/firebaseSync';
 import {
+  deletePublicUpload,
   fetchPublicProfileByUid,
   fetchSocialGraphForUser,
+  fetchUserUploads,
   followUserAccount,
   FollowUserSummary,
+  formatFileSize,
+  PublicUploadItem,
   PublicUserProfile,
+  searchCommunityUploads,
   searchUsersByUsername,
   unfollowUserAccount,
   UserSocialGraph,
 } from '../utils/socialService';
 import { ScholarAvatar } from './BookCoverArt';
 import { FollowListModal } from './FollowListModal';
+import { UploadDetailModal } from './UploadDetailModal';
 import { FLOW_EASE, FLOW_SPRING, flowItem, staggerContainer } from './MotionPrimitives';
 
 interface ProfileSectionProps {
@@ -65,6 +75,10 @@ interface ProfileSectionProps {
   totalPulse: number;
   notes?: StudyNote[];
   artifacts?: HandwritingArtifact[];
+  initialViewUserId?: string | null;
+  onClearInitialViewUser?: () => void;
+  onQuickUploadFile?: (file: File) => Promise<PublicUploadItem | null>;
+  onSaveUploadToMyNotes?: (item: PublicUploadItem) => void;
   onResetAllData: () => void;
   onNotify: (msg: string) => void;
   firebaseUser?: {
@@ -97,6 +111,19 @@ function safeExternalUrl(raw: string): string | null {
   }
 }
 
+function getUploadKindMeta(kind: PublicUploadItem['kind']) {
+  switch (kind) {
+    case 'document':
+      return { label: 'Document', Icon: BookOpen, color: 'text-[#425FEC] dark:text-[#93B4FF]' };
+    case 'file':
+      return { label: 'File', Icon: File, color: 'text-[#A3265B] dark:text-[#FFB1C6]' };
+    case 'handwriting':
+      return { label: 'Handwriting', Icon: PenTool, color: 'text-[#7C3AED] dark:text-[#C4B5FD]' };
+    default:
+      return { label: 'Note', Icon: FileText, color: 'text-[#006948] dark:text-[#58CD9B]' };
+  }
+}
+
 export const ProfileSection: React.FC<ProfileSectionProps> = ({
   preferences,
   onUpdatePreferences,
@@ -109,6 +136,10 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   totalPulse,
   notes = [],
   artifacts = [],
+  initialViewUserId,
+  onClearInitialViewUser,
+  onQuickUploadFile,
+  onSaveUploadToMyNotes,
   onResetAllData,
   onNotify,
   firebaseUser,
@@ -119,21 +150,32 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
 
   // Instagram-style mode: 'profile' (default view) vs 'edit' (Edit Profile panel)
   const [viewMode, setViewMode] = useState<'profile' | 'edit'>('profile');
-  const [profileTab, setProfileTab] = useState<'highlights' | 'notes'>('highlights');
+  const [profileTab, setProfileTab] = useState<'uploads' | 'highlights'>('uploads');
+  const [uploadsFilter, setUploadsFilter] = useState<'all' | 'notes' | 'files'>('all');
   const [confirmReset, setConfirmReset] = useState(false);
 
-  // Username search state (Instagram-style discovery)
+  // Unified search state (users + uploaded files, documents & notes)
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFilter, setSearchFilter] = useState<'all' | 'users' | 'uploads'>('all');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [searchResults, setSearchResults] = useState<PublicUserProfile[]>([]);
-  const [searchingUsers, setSearchingUsers] = useState(false);
+  const [userResults, setUserResults] = useState<PublicUserProfile[]>([]);
+  const [uploadResults, setUploadResults] = useState<PublicUploadItem[]>([]);
+  const [searching, setSearching] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  const quickUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingQuickFile, setUploadingQuickFile] = useState(false);
 
   // Viewed profile (null = own profile; non-null = viewing another scholar's profile)
   const [viewedProfile, setViewedProfile] = useState<PublicUserProfile | null>(null);
   const [loadingViewedProfile, setLoadingViewedProfile] = useState(false);
 
-  // Social graphs (own graph + currently viewed user's graph)
+  // Uploads list for currently active profile (own or viewed user's Profile > Uploads)
+  const [myCloudUploads, setMyCloudUploads] = useState<PublicUploadItem[]>([]);
+  const [viewedUploads, setViewedUploads] = useState<PublicUploadItem[]>([]);
+  const [loadingUploads, setLoadingUploads] = useState(false);
+  const [activeUploadDetail, setActiveUploadDetail] = useState<PublicUploadItem | null>(null);
+
+  // Social graphs
   const [mySocialGraph, setMySocialGraph] = useState<UserSocialGraph>({
     followers: [],
     following: [],
@@ -157,27 +199,77 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     [mySocialGraph.following]
   );
 
-  // Load own social graph
-  const refreshMySocialGraph = useCallback(async () => {
+  // Load own social graph & own cloud uploads
+  const refreshMySocialData = useCallback(async () => {
     if (!myUid) {
       setMySocialGraph({ followers: [], following: [] });
+      setMyCloudUploads([]);
       return;
     }
-    const graph = await fetchSocialGraphForUser(myUid);
+    const [graph, uploads] = await Promise.all([
+      fetchSocialGraphForUser(myUid),
+      fetchUserUploads(myUid),
+    ]);
     setMySocialGraph(graph);
+    setMyCloudUploads(uploads);
   }, [myUid]);
 
   useEffect(() => {
-    void refreshMySocialGraph();
-  }, [refreshMySocialGraph]);
+    void refreshMySocialData();
+  }, [refreshMySocialData]);
 
-  // Load viewed user's social graph when viewing someone else
+  // Open another user's profile directly on Profile > Uploads
+  const handleOpenUserProfileByUid = useCallback(
+    async (uid: string) => {
+      setSearchFocused(false);
+      setViewMode('profile');
+      if (myUid && uid === myUid) {
+        setViewedProfile(null);
+        setProfileTab('uploads');
+        return;
+      }
+      setLoadingViewedProfile(true);
+      try {
+        const fetched = await fetchPublicProfileByUid(uid);
+        if (fetched) {
+          setViewedProfile(fetched);
+          setProfileTab('uploads');
+          setUploadsFilter('all');
+        } else {
+          onNotify('That FocusX profile could not be loaded.');
+        }
+      } finally {
+        setLoadingViewedProfile(false);
+      }
+    },
+    [myUid, onNotify]
+  );
+
+  // Respond to external navigation into another user's profile (e.g., from TopBar or Notes Explorer)
+  useEffect(() => {
+    if (!initialViewUserId) return;
+    void handleOpenUserProfileByUid(initialViewUserId);
+    onClearInitialViewUser?.();
+  }, [initialViewUserId, handleOpenUserProfileByUid, onClearInitialViewUser]);
+
+  // Load viewed user's social graph & uploads
   useEffect(() => {
     if (!viewedProfile) return;
     let cancelled = false;
+    setLoadingUploads(true);
     (async () => {
-      const graph = await fetchSocialGraphForUser(viewedProfile.uid);
-      if (!cancelled) setViewedSocialGraph(graph);
+      try {
+        const [graph, uploads] = await Promise.all([
+          fetchSocialGraphForUser(viewedProfile.uid),
+          fetchUserUploads(viewedProfile.uid),
+        ]);
+        if (!cancelled) {
+          setViewedSocialGraph(graph);
+          setViewedUploads(uploads);
+        }
+      } finally {
+        if (!cancelled) setLoadingUploads(false);
+      }
     })();
     return () => {
       cancelled = true;
@@ -195,17 +287,23 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, []);
 
-  // Debounced username search
+  // Debounced unified search across Users + Community Files, Documents & Notes
   useEffect(() => {
     if (!searchFocused && !searchQuery.trim()) return;
     let cancelled = false;
-    setSearchingUsers(true);
+    setSearching(true);
     const timer = window.setTimeout(async () => {
       try {
-        const list = await searchUsersByUsername(searchQuery, myUid);
-        if (!cancelled) setSearchResults(list);
+        const [users, uploads] = await Promise.all([
+          searchUsersByUsername(searchQuery, myUid),
+          searchCommunityUploads(searchQuery),
+        ]);
+        if (!cancelled) {
+          setUserResults(users);
+          setUploadResults(uploads);
+        }
       } finally {
-        if (!cancelled) setSearchingUsers(false);
+        if (!cancelled) setSearching(false);
       }
     }, 220);
     return () => {
@@ -244,35 +342,12 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     };
   }, [preferences.username, myUid, viewMode]);
 
-  const handleOpenUserProfileByUid = useCallback(
-    async (uid: string) => {
-      setSearchFocused(false);
-      setViewMode('profile');
-      if (myUid && uid === myUid) {
-        setViewedProfile(null);
-        return;
-      }
-      setLoadingViewedProfile(true);
-      try {
-        const fetched = await fetchPublicProfileByUid(uid);
-        if (fetched) {
-          setViewedProfile(fetched);
-          setProfileTab('highlights');
-        } else {
-          onNotify('That FocusX profile could not be loaded.');
-        }
-      } finally {
-        setLoadingViewedProfile(false);
-      }
-    },
-    [myUid, onNotify]
-  );
-
   const handleSelectSearchUser = (profile: PublicUserProfile) => {
     setSearchFocused(false);
     setSearchQuery('');
     setViewMode('profile');
-    setProfileTab('highlights');
+    setProfileTab('uploads');
+    setUploadsFilter('all');
     setViewedProfile(profile);
   };
 
@@ -336,6 +411,32 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     [authUser, myFollowingIds, onNotify, onOpenAuthModal, preferences, viewedProfile]
   );
 
+  const handleQuickFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!onQuickUploadFile) return;
+
+    setUploadingQuickFile(true);
+    try {
+      const published = await onQuickUploadFile(file);
+      if (published) {
+        setMyCloudUploads((prev) => [published, ...prev.filter((x) => x.id !== published.id)]);
+      }
+    } finally {
+      setUploadingQuickFile(false);
+    }
+  };
+
+  const handleDeleteMyUpload = async (uploadId: string) => {
+    if (!authUser) return;
+    const ok = await deletePublicUpload(authUser, uploadId);
+    if (ok) {
+      setMyCloudUploads((prev) => prev.filter((item) => item.id !== uploadId));
+      onNotify('Removed upload from your Profile > Uploads.');
+    }
+  };
+
   const handleSaveEditProfile = async () => {
     const rawUsername = (preferences.username || '').trim();
     const cleaned = normalizeUsername(rawUsername);
@@ -398,7 +499,91 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       .slice(0, 6);
   }, [isViewingOther, preferences.studyInterests, viewedProfile?.studyInterests]);
 
-  const activeNotesCount = isViewingOther ? viewedProfile!.notesCount : totalNotes;
+  // Combine own cloud uploads with local authored notes/artifacts (deduped by id) for own Profile > Uploads
+  const ownCombinedUploads = useMemo<PublicUploadItem[]>(() => {
+    const map = new Map<string, PublicUploadItem>();
+    myCloudUploads.forEach((item) => map.set(item.id, item));
+
+    const uname = normalizeUsername(preferences.username || '');
+    const dname = preferences.studentName || firebaseUser?.displayName || 'FocusX Scholar';
+    const photo = firebaseUser?.photoURL || '';
+    const uid = myUid || 'local';
+
+    notes.forEach((n) => {
+      if (n.collection === 'My Uploads' && !map.has(n.id)) {
+        map.set(n.id, {
+          id: n.id,
+          ownerId: uid,
+          ownerUsername: uname,
+          ownerName: dname,
+          ownerPhoto: photo,
+          kind: 'note',
+          title: n.title,
+          subtitle: n.subtitle,
+          subject: n.field,
+          fileName: '',
+          mimeType: 'text/markdown',
+          sizeBytes: n.content.length,
+          pages: n.pages,
+          content: n.content,
+          downloadURL: '',
+          isPublic: true,
+          createdAtMs: Date.now(),
+        });
+      }
+    });
+
+    artifacts.forEach((art) => {
+      if (!map.has(art.id)) {
+        map.set(art.id, {
+          id: art.id,
+          ownerId: uid,
+          ownerUsername: uname,
+          ownerName: dname,
+          ownerPhoto: photo,
+          kind: 'handwriting',
+          title: art.title,
+          subtitle: `${art.pages} handwritten pages`,
+          subject: art.subject,
+          fileName: '',
+          mimeType: 'text/plain',
+          sizeBytes: art.text.length,
+          pages: art.pages,
+          content: art.text,
+          downloadURL: '',
+          isPublic: true,
+          createdAtMs: Date.now() - 1000,
+        });
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }, [
+    artifacts,
+    firebaseUser?.displayName,
+    firebaseUser?.photoURL,
+    myCloudUploads,
+    myUid,
+    notes,
+    preferences.studentName,
+    preferences.username,
+  ]);
+
+  const activeUploads = isViewingOther ? viewedUploads : ownCombinedUploads;
+
+  const filteredProfileUploads = useMemo(() => {
+    if (uploadsFilter === 'notes') {
+      return activeUploads.filter((u) => u.kind === 'note' || u.kind === 'handwriting');
+    }
+    if (uploadsFilter === 'files') {
+      return activeUploads.filter((u) => u.kind === 'document' || u.kind === 'file');
+    }
+    return activeUploads;
+  }, [activeUploads, uploadsFilter]);
+
+  const activeUploadsCount = isViewingOther
+    ? Math.max(viewedUploads.length, viewedProfile!.notesCount)
+    : Math.max(ownCombinedUploads.length, totalNotes);
   const activeHours = isViewingOther ? viewedProfile!.focusHours : totalHours;
   const activeStreak = isViewingOther ? viewedProfile!.streakDays : streakDays;
   const activeGraph = isViewingOther ? viewedSocialGraph : mySocialGraph;
@@ -409,15 +594,15 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       {
         label: 'Focus Logged',
         value: `${Math.round(activeHours)}h`,
-        detail: isViewingOther ? 'Verified deep work' : `Goal ${preferences.dailyGoalHours}h/day`,
+        detail: isViewingOther ? 'Deep work logged' : `Goal ${preferences.dailyGoalHours}h/day`,
         icon: Clock,
         accent: 'text-[#006948] dark:text-[#58CD9B]',
       },
       {
-        label: 'Study Notes',
-        value: `${activeNotesCount}`,
-        detail: isViewingOther ? 'Shared & studio sheets' : `${notes.length} notes · ${artifacts.length} sheets`,
-        icon: FileText,
+        label: 'Shared Uploads',
+        value: `${activeUploadsCount}`,
+        detail: isViewingOther ? 'Notes, docs & files' : `${ownCombinedUploads.length} published uploads`,
+        icon: FolderOpen,
         accent: 'text-[#425FEC] dark:text-[#93B4FF]',
       },
       {
@@ -455,17 +640,19 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     ],
     [
       activeHours,
-      activeNotesCount,
       activeStreak,
-      artifacts.length,
+      activeUploadsCount,
       isViewingOther,
-      notes.length,
+      ownCombinedUploads.length,
       preferences.dailyGoalHours,
       preferences.defaultFocusMinutes,
       preferences.readingGoalBooks,
       totalPulse,
     ]
   );
+
+  const showUsersInDropdown = searchFilter === 'all' || searchFilter === 'users';
+  const showUploadsInDropdown = searchFilter === 'all' || searchFilter === 'uploads';
 
   return (
     <motion.div
@@ -474,7 +661,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       animate="show"
       className="flex flex-col gap-6 max-w-4xl mx-auto"
     >
-      {/* Top Instagram-Style @username Discovery Search Bar */}
+      {/* Unified Search Bar: Users (@username) + Uploaded Files, Documents & Notes */}
       <motion.div variants={flowItem} ref={searchBoxRef} className="relative z-30">
         <div className="fx-card rounded-2xl p-2.5 flex items-center gap-2.5">
           <div className="relative flex-1">
@@ -487,15 +674,15 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 setSearchQuery(e.target.value);
                 setSearchFocused(true);
               }}
-              placeholder="Search FocusX users by @username..."
-              aria-label="Search FocusX users by username"
+              placeholder="Search users (@username), files, documents, or notes..."
+              aria-label="Search users, files, documents, or notes"
               className="fx-neu-inset w-full pl-10 pr-9 py-2.5 rounded-xl text-sm text-[#1F1A1E] dark:text-[#F5EFF3] placeholder:text-[#8A7177] dark:placeholder:text-[#7D7182] outline-none focus:ring-2 focus:ring-[#006948]/30 dark:focus:ring-[#58CD9B]/30 transition-shadow"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                aria-label="Clear username search"
+                aria-label="Clear search"
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8A7177] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3] cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -518,7 +705,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           )}
         </div>
 
-        {/* Search Results Dropdown */}
+        {/* Unified Discovery Dropdown */}
         <AnimatePresence>
           {searchFocused && (
             <motion.div
@@ -526,90 +713,181 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 6, scale: 0.99 }}
               transition={{ duration: 0.2, ease: FLOW_EASE }}
-              className="absolute left-0 right-0 mt-2 fx-card rounded-2xl p-3 shadow-2xl max-h-80 overflow-y-auto z-40"
+              className="absolute left-0 right-0 mt-2 fx-card rounded-2xl p-3.5 shadow-2xl max-h-[420px] overflow-y-auto z-40 space-y-3"
             >
-              <div className="flex items-center justify-between px-2 pb-2 mb-1 border-b border-[#DED6E3]/80 dark:border-white/[0.06]">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8A7177] dark:text-[#9D8F99]">
-                  {searchQuery.trim() ? 'Matching Scholars' : 'Discover FocusX Users'}
-                </span>
-                {searchingUsers && (
-                  <Loader2 className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B] animate-spin" />
+              {/* Filter Tabs */}
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DED6E3]/80 dark:border-white/[0.06]">
+                <div className="flex items-center gap-1">
+                  {([
+                    { id: 'all', label: 'All' },
+                    { id: 'users', label: `Users (${userResults.length})` },
+                    { id: 'uploads', label: `Files & Notes (${uploadResults.length})` },
+                  ] as const).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSearchFilter(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        searchFilter === tab.id
+                          ? 'bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116]'
+                          : 'text-[#6D5B63] dark:text-[#9D8F99] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                {searching && (
+                  <Loader2 className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B] animate-spin shrink-0" />
                 )}
               </div>
 
-              {!searchingUsers && searchResults.length === 0 ? (
-                <div className="py-6 text-center text-xs text-[#8A7177] dark:text-[#9D8F99]">
-                  {searchQuery.trim()
-                    ? `No FocusX users found matching "@${searchQuery.replace(/^@/, '')}".`
-                    : 'No other public profiles discovered yet. Invite friends to join FocusX!'}
-                </div>
-              ) : (
+              {/* Section 1: Matching Users */}
+              {showUsersInDropdown && (
                 <div className="space-y-1">
-                  {searchResults.map((person) => {
-                    const isFollowing = myFollowingIds.has(person.uid);
-                    const isBusy = followBusyUid === person.uid;
-                    return (
-                      <div
-                        key={person.uid}
-                        onClick={() => handleSelectSearchUser(person)}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-pointer transition-colors"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="fx-neu-raised rounded-full p-0.5 shrink-0">
-                            {person.photoURL ? (
-                              <img
-                                src={person.photoURL}
-                                alt={person.displayName}
-                                referrerPolicy="no-referrer"
-                                className="w-10 h-10 rounded-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-10 h-10 rounded-full overflow-hidden flex items-center justify-center">
-                                <ScholarAvatar name={person.displayName} size="sm" tone="rose" />
-                              </div>
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
-                              @{person.username || 'scholar'}
-                            </div>
-                            <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
-                              {person.displayName}
-                              {person.institution ? ` · ${person.institution}` : ''}
-                            </div>
-                          </div>
-                        </div>
+                  <div className="px-2 text-[11px] font-semibold text-[#8A7177] dark:text-[#9D8F99]">
+                    {searchQuery.trim() ? 'Users' : 'Suggested Users'}
+                  </div>
 
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleToggleFollow({
-                              uid: person.uid,
-                              username: person.username,
-                              displayName: person.displayName,
-                              photoURL: person.photoURL,
-                            });
-                          }}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
-                            isFollowing
-                              ? 'fx-neu-raised text-[#1F1A1E] dark:text-[#F5EFF3]'
-                              : 'bg-[#006948] hover:bg-[#00553A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116]'
-                          }`}
+                  {!searching && userResults.length === 0 ? (
+                    <div className="py-3 px-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                      {searchQuery.trim()
+                        ? `No users found matching "${searchQuery}".`
+                        : 'No other public users found yet.'}
+                    </div>
+                  ) : (
+                    userResults.slice(0, searchFilter === 'users' ? 12 : 4).map((person) => {
+                      const isFollowing = myFollowingIds.has(person.uid);
+                      const isBusy = followBusyUid === person.uid;
+                      return (
+                        <div
+                          key={person.uid}
+                          onClick={() => handleSelectSearchUser(person)}
+                          className="flex items-center justify-between gap-3 p-2.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-pointer transition-colors"
                         >
-                          {isBusy ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : isFollowing ? (
-                            <UserCheck className="w-3 h-3" />
-                          ) : (
-                            <UserPlus className="w-3 h-3" />
-                          )}
-                          {isFollowing ? 'Following' : 'Follow'}
-                        </button>
-                      </div>
-                    );
-                  })}
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="fx-neu-raised rounded-full p-0.5 shrink-0">
+                              {person.photoURL ? (
+                                <img
+                                  src={person.photoURL}
+                                  alt={person.displayName}
+                                  referrerPolicy="no-referrer"
+                                  className="w-9 h-9 rounded-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center">
+                                  <ScholarAvatar name={person.displayName} size="sm" tone="rose" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                                @{person.username || 'scholar'}
+                              </div>
+                              <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
+                                {person.displayName}
+                                {person.institution ? ` · ${person.institution}` : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleToggleFollow({
+                                uid: person.uid,
+                                username: person.username,
+                                displayName: person.displayName,
+                                photoURL: person.photoURL,
+                              });
+                            }}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 ${
+                              isFollowing
+                                ? 'fx-neu-raised text-[#1F1A1E] dark:text-[#F5EFF3]'
+                                : 'bg-[#006948] hover:bg-[#00553A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116]'
+                            }`}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : isFollowing ? (
+                              <UserCheck className="w-3 h-3" />
+                            ) : (
+                              <UserPlus className="w-3 h-3" />
+                            )}
+                            {isFollowing ? 'Following' : 'Follow'}
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+
+              {/* Section 2: Uploaded Files, Documents & Notes with Uploader Mention */}
+              {showUploadsInDropdown && (
+                <div className="space-y-1 pt-1">
+                  <div className="px-2 text-[11px] font-semibold text-[#8A7177] dark:text-[#9D8F99]">
+                    {searchQuery.trim()
+                      ? 'Uploaded Notes, Documents & Files'
+                      : 'Recent Community Uploads'}
+                  </div>
+
+                  {!searching && uploadResults.length === 0 ? (
+                    <div className="py-3 px-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                      {searchQuery.trim()
+                        ? `No uploaded notes or files found matching "${searchQuery}".`
+                        : 'No shared notes or files uploaded yet.'}
+                    </div>
+                  ) : (
+                    uploadResults.slice(0, searchFilter === 'uploads' ? 14 : 6).map((item) => {
+                      const meta = getUploadKindMeta(item.kind);
+                      const KindIcon = meta.Icon;
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => {
+                            setSearchFocused(false);
+                            setActiveUploadDetail(item);
+                          }}
+                          className="flex items-start justify-between gap-3 p-2.5 rounded-xl hover:bg-black/[0.03] dark:hover:bg-white/[0.04] cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="fx-neu-inset w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5">
+                              <KindIcon className={`w-4 h-4 ${meta.color}`} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                                {item.title}
+                              </div>
+                              <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
+                                {meta.label}
+                                {item.subject ? ` · ${item.subject}` : ''}
+                                {item.fileName ? ` · ${item.fileName}` : ''}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleOpenUserProfileByUid(item.ownerId);
+                                }}
+                                className="mt-1 text-[11px] font-medium text-[#574146] dark:text-[#C4B7C1] hover:text-[#006948] dark:hover:text-[#58CD9B] cursor-pointer transition-colors"
+                              >
+                                Uploaded by{' '}
+                                <span className="font-semibold text-[#006948] dark:text-[#58CD9B]">
+                                  @{item.ownerUsername || item.ownerName.toLowerCase().replace(/\s+/g, '_')}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                          <span className="text-[11px] font-semibold text-[#006948] dark:text-[#58CD9B] shrink-0 pt-1">
+                            Open
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
                 </div>
               )}
             </motion.div>
@@ -736,16 +1014,20 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                       </div>
                     </div>
 
-                    {/* Row 2: Instagram Stats Bar (Notes · Followers · Following) */}
+                    {/* Row 2: Instagram Stats Bar (Uploads · Followers · Following) */}
                     <div className="flex items-center justify-center sm:justify-start gap-6 sm:gap-9 py-1">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="font-display text-base sm:text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tabular-nums">
-                          {activeNotesCount}
+                      <button
+                        type="button"
+                        onClick={() => setProfileTab('uploads')}
+                        className="flex items-baseline gap-1.5 cursor-pointer group"
+                      >
+                        <span className="font-display text-base sm:text-lg font-bold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#006948] dark:group-hover:text-[#58CD9B] transition-colors tabular-nums">
+                          {activeUploads.length}
                         </span>
                         <span className="text-xs sm:text-sm text-[#574146] dark:text-[#B5A8B2]">
-                          notes
+                          uploads
                         </span>
-                      </div>
+                      </button>
 
                       <button
                         type="button"
@@ -809,7 +1091,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                         )
                       )}
 
-                      {/* Metadata details row */}
                       {(activeLocation || activeWebsiteHref || activePhone) && (
                         <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-1.5 pt-1 text-xs text-[#574146] dark:text-[#B5A8B2]">
                           {activeLocation && (
@@ -853,13 +1134,29 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 </div>
               </section>
 
-              {/* Instagram-Style Content Tabs & 3-Column Grid */}
+              {/* Profile > Uploads & Highlights Tabs */}
               <section data-no-wobble="true" className="fx-card rounded-3xl overflow-hidden">
                 <div className="flex items-center justify-center gap-10 border-b border-[#DED6E3]/80 dark:border-white/[0.06] px-6">
                   <button
                     type="button"
+                    onClick={() => setProfileTab('uploads')}
+                    className={`relative py-3.5 inline-flex items-center gap-2 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                      profileTab === 'uploads'
+                        ? 'text-[#1F1A1E] dark:text-[#F5EFF3]'
+                        : 'text-[#8A7177] dark:text-[#9D8F99] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
+                    }`}
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    Uploads ({activeUploads.length})
+                    {profileTab === 'uploads' && (
+                      <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#1F1A1E] dark:bg-[#F5EFF3]" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setProfileTab('highlights')}
-                    className={`relative py-3.5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider cursor-pointer transition-colors ${
+                    className={`relative py-3.5 inline-flex items-center gap-2 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
                       profileTab === 'highlights'
                         ? 'text-[#1F1A1E] dark:text-[#F5EFF3]'
                         : 'text-[#8A7177] dark:text-[#9D8F99] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
@@ -871,28 +1168,133 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                       <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#1F1A1E] dark:bg-[#F5EFF3]" />
                     )}
                   </button>
-
-                  {!isViewingOther && (
-                    <button
-                      type="button"
-                      onClick={() => setProfileTab('notes')}
-                      className={`relative py-3.5 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider cursor-pointer transition-colors ${
-                        profileTab === 'notes'
-                          ? 'text-[#1F1A1E] dark:text-[#F5EFF3]'
-                          : 'text-[#8A7177] dark:text-[#9D8F99] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
-                      }`}
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Study Notes ({notes.length + artifacts.length})
-                      {profileTab === 'notes' && (
-                        <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#1F1A1E] dark:bg-[#F5EFF3]" />
-                      )}
-                    </button>
-                  )}
                 </div>
 
                 <div className="p-5 sm:p-6">
-                  {profileTab === 'highlights' ? (
+                  {profileTab === 'uploads' ? (
+                    <div className="space-y-4">
+                      {/* Uploads Toolbar: Filter + Quick File Upload (on own profile) */}
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-1.5">
+                          {([
+                            { id: 'all', label: 'All Uploads' },
+                            { id: 'notes', label: 'Notes' },
+                            { id: 'files', label: 'Documents & Files' },
+                          ] as const).map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setUploadsFilter(tab.id)}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                                uploadsFilter === tab.id
+                                  ? 'fx-neu-inset text-[#006948] dark:text-[#58CD9B]'
+                                  : 'text-[#6D5B63] dark:text-[#9D8F99] hover:text-[#1F1A1E] dark:hover:text-[#F5EFF3]'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {!isViewingOther && onQuickUploadFile && (
+                          <>
+                            <input
+                              ref={quickUploadInputRef}
+                              type="file"
+                              accept=".pdf,.txt,.md,.markdown,.doc,.docx,.ppt,.pptx,.csv,.png,.jpg,.jpeg"
+                              onChange={handleQuickFileChange}
+                              className="hidden"
+                            />
+                            <motion.button
+                              type="button"
+                              whileHover={{ y: -1 }}
+                              whileTap={{ scale: 0.96 }}
+                              disabled={uploadingQuickFile}
+                              onClick={() => quickUploadInputRef.current?.click()}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#006948] hover:bg-[#00553A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116] cursor-pointer whitespace-nowrap transition-colors disabled:opacity-60"
+                            >
+                              {uploadingQuickFile ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Upload className="w-3.5 h-3.5" />
+                              )}
+                              {uploadingQuickFile ? 'Uploading...' : 'Upload File / Note'}
+                            </motion.button>
+                          </>
+                        )}
+                      </div>
+
+                      {/* 3-Column Instagram-Style Uploads Grid */}
+                      {loadingUploads ? (
+                        <div className="py-12 flex items-center justify-center gap-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                          <Loader2 className="w-4 h-4 animate-spin text-[#006948] dark:text-[#58CD9B]" />
+                          Loading uploads...
+                        </div>
+                      ) : filteredProfileUploads.length === 0 ? (
+                        <div className="fx-neu-inset rounded-2xl py-12 px-6 text-center space-y-2">
+                          <FolderOpen className="w-7 h-7 text-[#8A7177] dark:text-[#9D8F99] mx-auto" />
+                          <div className="text-sm font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                            {isViewingOther
+                              ? `@${activeUsername} hasn't uploaded any study files yet`
+                              : 'No uploads here yet'}
+                          </div>
+                          <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] max-w-sm mx-auto">
+                            {isViewingOther
+                              ? 'Notes, PDFs, and study documents they publish will appear here.'
+                              : 'Upload a PDF, document, or note above—or publish notes from Notes Explorer—so others can discover them.'}
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                          {filteredProfileUploads.map((item) => {
+                            const meta = getUploadKindMeta(item.kind);
+                            const KindIcon = meta.Icon;
+                            return (
+                              <motion.button
+                                key={item.id}
+                                type="button"
+                                whileHover={{ y: -2 }}
+                                transition={FLOW_SPRING}
+                                onClick={() => setActiveUploadDetail(item)}
+                                className="fx-neu-inset rounded-2xl p-4 flex flex-col justify-between gap-3 min-h-[152px] text-left cursor-pointer group"
+                              >
+                                <div className="w-full">
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className={`inline-flex items-center gap-1 font-semibold ${meta.color}`}>
+                                      <KindIcon className="w-3.5 h-3.5 shrink-0" />
+                                      {meta.label}
+                                    </span>
+                                    <span className="text-[#8A7177] dark:text-[#9D8F99] truncate">
+                                      {item.subject}
+                                    </span>
+                                  </div>
+                                  <h3 className="font-display text-sm font-bold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#006948] dark:group-hover:text-[#58CD9B] transition-colors mt-1.5 line-clamp-2">
+                                    {item.title}
+                                  </h3>
+                                  {(item.subtitle || item.content || item.fileName) && (
+                                    <p className="text-xs text-[#6D5B63] dark:text-[#9D8F99] mt-1.5 line-clamp-2 leading-relaxed">
+                                      {item.subtitle || item.content || item.fileName}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <div className="w-full flex items-center justify-between gap-2 text-[11px] text-[#8A7177] dark:text-[#9D8F99] pt-2 border-t border-[#DED6E3]/60 dark:border-white/[0.05]">
+                                  <span className="truncate">
+                                    @{item.ownerUsername || activeUsername}
+                                  </span>
+                                  <span className="tabular-nums shrink-0">
+                                    {item.sizeBytes > 0
+                                      ? formatFileSize(item.sizeBytes)
+                                      : `${item.pages}p`}
+                                  </span>
+                                </div>
+                              </motion.button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 sm:gap-4">
                       {highlightTiles.map((tile) => {
                         const Icon = tile.icon;
@@ -904,7 +1306,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                             className="fx-neu-inset rounded-2xl p-5 flex flex-col justify-between min-h-[128px]"
                           >
                             <div className="flex items-center justify-between">
-                              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8A7177] dark:text-[#9D8F99]">
+                              <span className="text-[11px] font-semibold text-[#8A7177] dark:text-[#9D8F99]">
                                 {tile.label}
                               </span>
                               <Icon className={`w-4 h-4 ${tile.accent}`} />
@@ -920,59 +1322,6 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                           </motion.div>
                         );
                       })}
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                      {notes.length === 0 && artifacts.length === 0 ? (
-                        <div className="col-span-full py-10 text-center text-xs text-[#8A7177] dark:text-[#9D8F99]">
-                          No study notes or handwriting sheets yet.
-                        </div>
-                      ) : (
-                        <>
-                          {notes.slice(0, 6).map((note) => (
-                            <div
-                              key={note.id}
-                              className="fx-neu-inset rounded-2xl p-4 flex flex-col justify-between gap-3 min-h-[144px]"
-                            >
-                              <div>
-                                <div className="text-[11px] font-semibold text-[#006948] dark:text-[#58CD9B] truncate">
-                                  {note.field}
-                                </div>
-                                <h3 className="font-display text-sm font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-1 line-clamp-2">
-                                  {note.title}
-                                </h3>
-                                <p className="text-xs text-[#6D5B63] dark:text-[#9D8F99] mt-1.5 line-clamp-2 leading-relaxed">
-                                  {note.subtitle}
-                                </p>
-                              </div>
-                              <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] tabular-nums">
-                                {note.pages} pages · {note.upvotes} upvotes
-                              </div>
-                            </div>
-                          ))}
-                          {artifacts.slice(0, 3).map((art) => (
-                            <div
-                              key={art.id}
-                              className="fx-neu-inset rounded-2xl p-4 flex flex-col justify-between gap-3 min-h-[144px]"
-                            >
-                              <div>
-                                <div className="text-[11px] font-semibold text-[#A3265B] dark:text-[#FFB1C6] truncate">
-                                  Handwriting Sheet · {art.subject}
-                                </div>
-                                <h3 className="font-display text-sm font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-1 line-clamp-2">
-                                  {art.title}
-                                </h3>
-                                <p className="text-xs text-[#6D5B63] dark:text-[#9D8F99] mt-1.5 line-clamp-2 leading-relaxed">
-                                  {art.text}
-                                </p>
-                              </div>
-                              <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99]">
-                                {art.pages} pages · {art.updatedAt}
-                              </div>
-                            </div>
-                          ))}
-                        </>
-                      )}
                     </div>
                   )}
                 </div>
@@ -1482,6 +1831,16 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         myFollowingIds={myFollowingIds}
         onToggleFollow={handleToggleFollow}
         onSelectUser={(uid) => void handleOpenUserProfileByUid(uid)}
+      />
+
+      {/* Uploaded File / Document / Note Detail Viewer Modal */}
+      <UploadDetailModal
+        item={activeUploadDetail}
+        onClose={() => setActiveUploadDetail(null)}
+        currentUserId={myUid}
+        onViewUploaderProfile={(uid) => void handleOpenUserProfileByUid(uid)}
+        onSaveToMyNotes={onSaveUploadToMyNotes}
+        onDeleteUpload={handleDeleteMyUpload}
       />
     </motion.div>
   );

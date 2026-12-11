@@ -48,9 +48,9 @@ function formatAuthError(err: unknown, fallback: string): string {
 
   switch (code) {
     case 'auth/unauthorized-domain':
-      return 'This domain is not authorized yet in Firebase Console > Authentication > Settings > Authorized domains.';
+      return 'Sign-in is not authorized on this domain yet. Please try again shortly.';
     case 'auth/operation-not-allowed':
-      return 'Email/Password sign-in is not enabled yet in Firebase Console (Authentication > Sign-in method > Email/Password). You can use Continue with Google right away.';
+      return 'Email and password sign-in is currently unavailable. Please use Continue with Google instead.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
@@ -63,8 +63,16 @@ function formatAuthError(err: unknown, fallback: string): string {
       return 'Please enter a valid email address.';
     case 'auth/too-many-requests':
       return 'Too many attempts. Please wait a moment before trying again.';
-    default:
-      return err instanceof Error ? err.message : fallback;
+    default: {
+      if (err instanceof Error && err.message) {
+        const cleaned = err.message
+          .replace(/firebase:\s*/gi, '')
+          .replace(/\s*\(auth\/[^)]+\)\.?/gi, '')
+          .trim();
+        return cleaned || fallback;
+      }
+      return fallback;
+    }
   }
 }
 

@@ -10,15 +10,19 @@ import {
   Clock,
   Eye,
   EyeOff,
+  File,
   FileText,
   Flame,
+  FolderOpen,
   Globe,
   GraduationCap,
+  Grid3X3,
   Loader2,
   LogIn,
   LogOut,
   MapPin,
   Pencil,
+  PenTool,
   Phone,
   Save,
   Search,
@@ -39,15 +43,20 @@ import {
 import {
   fetchPublicProfileByUid,
   fetchSocialGraphForUser,
+  fetchUserUploads,
   followUserAccount,
   FollowUserSummary,
+  formatFileSize,
+  PublicUploadItem,
   PublicUserProfile,
+  searchCommunityUploads,
   searchUsersByUsername,
   unfollowUserAccount,
   UserSocialGraph,
 } from '../utils/socialService';
 import { ScholarAvatar } from './BookCoverArt';
 import { FollowListModal } from './FollowListModal';
+import { UploadDetailModal } from './UploadDetailModal';
 import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
 
 interface SiteProfileModalProps {
@@ -58,6 +67,7 @@ interface SiteProfileModalProps {
   onOpenAuthModal: (mode?: 'login' | 'signup') => void;
   onOpenWorkspace: () => void;
   onSignOut: () => void;
+  onSaveUploadToMyNotes?: (item: PublicUploadItem) => void;
   totalNotes?: number;
   totalHours?: number;
   streakDays?: number;
@@ -103,6 +113,19 @@ function normalizeDraft(prefs: UserPreferences, fallbackName?: string | null): U
   };
 }
 
+function getKindMeta(kind: PublicUploadItem['kind']) {
+  switch (kind) {
+    case 'document':
+      return { label: 'Document', Icon: BookOpen, color: 'text-[#425FEC]' };
+    case 'file':
+      return { label: 'File', Icon: File, color: 'text-[#A3265B]' };
+    case 'handwriting':
+      return { label: 'Handwriting', Icon: PenTool, color: 'text-[#7C3AED]' };
+    default:
+      return { label: 'Note', Icon: FileText, color: 'text-[#006948]' };
+  }
+}
+
 export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
   open,
   onClose,
@@ -111,6 +134,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
   onOpenAuthModal,
   onOpenWorkspace,
   onSignOut,
+  onSaveUploadToMyNotes,
   totalNotes = 0,
   totalHours = 0,
   streakDays = 14,
@@ -118,6 +142,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
 }) => {
   const { user: authUser } = useFirebaseAuth();
   const [viewMode, setViewMode] = useState<'profile' | 'edit'>('profile');
+  const [profileTab, setProfileTab] = useState<'uploads' | 'highlights'>('uploads');
   const [draft, setDraft] = useState<UserPreferences>(() =>
     normalizeDraft(preferences, firebaseUser?.displayName)
   );
@@ -126,16 +151,23 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [savedBanner, setSavedBanner] = useState(false);
 
-  // Username discovery search
+  // Unified search (users + uploaded files, documents, notes)
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFilter, setSearchFilter] = useState<'all' | 'users' | 'uploads'>('all');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [searchResults, setSearchResults] = useState<PublicUserProfile[]>([]);
-  const [searchingUsers, setSearchingUsers] = useState(false);
+  const [userResults, setUserResults] = useState<PublicUserProfile[]>([]);
+  const [uploadResults, setUploadResults] = useState<PublicUploadItem[]>([]);
+  const [searching, setSearching] = useState(false);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
-  // Viewed user profile & social graphs
+  // Viewed user profile, uploads & social graphs
   const [viewedProfile, setViewedProfile] = useState<PublicUserProfile | null>(null);
   const [loadingViewed, setLoadingViewed] = useState(false);
+  const [myUploads, setMyUploads] = useState<PublicUploadItem[]>([]);
+  const [viewedUploads, setViewedUploads] = useState<PublicUploadItem[]>([]);
+  const [loadingUploads, setLoadingUploads] = useState(false);
+  const [activeUploadDetail, setActiveUploadDetail] = useState<PublicUploadItem | null>(null);
+
   const [mySocialGraph, setMySocialGraph] = useState<UserSocialGraph>({
     followers: [],
     following: [],
@@ -160,6 +192,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
     if (open) {
       setDraft(normalizeDraft(preferences, firebaseUser?.displayName));
       setViewMode('profile');
+      setProfileTab('uploads');
       setViewedProfile(null);
       setSearchQuery('');
       setSearchFocused(false);
@@ -168,41 +201,58 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
     }
   }, [open, preferences, firebaseUser?.displayName]);
 
-  // Load own social graph when modal opens
+  // Load own social graph & own uploads when modal opens
   useEffect(() => {
     if (!open || !myUid) return;
     let cancelled = false;
     (async () => {
-      const graph = await fetchSocialGraphForUser(myUid);
-      if (!cancelled) setMySocialGraph(graph);
+      const [graph, uploads] = await Promise.all([
+        fetchSocialGraphForUser(myUid),
+        fetchUserUploads(myUid),
+      ]);
+      if (!cancelled) {
+        setMySocialGraph(graph);
+        setMyUploads(uploads);
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [open, myUid]);
 
-  // Load viewed user's social graph
+  // Load viewed user's social graph & uploads
   useEffect(() => {
     if (!open || !viewedProfile) return;
     let cancelled = false;
+    setLoadingUploads(true);
     (async () => {
-      const graph = await fetchSocialGraphForUser(viewedProfile.uid);
-      if (!cancelled) setViewedSocialGraph(graph);
+      try {
+        const [graph, uploads] = await Promise.all([
+          fetchSocialGraphForUser(viewedProfile.uid),
+          fetchUserUploads(viewedProfile.uid),
+        ]);
+        if (!cancelled) {
+          setViewedSocialGraph(graph);
+          setViewedUploads(uploads);
+        }
+      } finally {
+        if (!cancelled) setLoadingUploads(false);
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [open, viewedProfile]);
 
-  // Close on Escape (only if nested follow list modal is closed)
+  // Close on Escape (only if nested modals are closed)
   useEffect(() => {
-    if (!open || followModalOpen) return;
+    if (!open || followModalOpen || activeUploadDetail) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, followModalOpen, onClose]);
+  }, [open, followModalOpen, activeUploadDetail, onClose]);
 
   // Outside click closes search dropdown
   useEffect(() => {
@@ -215,17 +265,23 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, []);
 
-  // Debounced username search
+  // Debounced unified search
   useEffect(() => {
     if (!open || (!searchFocused && !searchQuery.trim())) return;
     let cancelled = false;
-    setSearchingUsers(true);
+    setSearching(true);
     const timer = window.setTimeout(async () => {
       try {
-        const list = await searchUsersByUsername(searchQuery, myUid);
-        if (!cancelled) setSearchResults(list);
+        const [users, uploads] = await Promise.all([
+          searchUsersByUsername(searchQuery, myUid),
+          searchCommunityUploads(searchQuery),
+        ]);
+        if (!cancelled) {
+          setUserResults(users);
+          setUploadResults(uploads);
+        }
       } finally {
-        if (!cancelled) setSearchingUsers(false);
+        if (!cancelled) setSearching(false);
       }
     }, 220);
     return () => {
@@ -273,12 +329,16 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
       setViewMode('profile');
       if (myUid && uid === myUid) {
         setViewedProfile(null);
+        setProfileTab('uploads');
         return;
       }
       setLoadingViewed(true);
       try {
         const fetched = await fetchPublicProfileByUid(uid);
-        if (fetched) setViewedProfile(fetched);
+        if (fetched) {
+          setViewedProfile(fetched);
+          setProfileTab('uploads');
+        }
       } finally {
         setLoadingViewed(false);
       }
@@ -390,7 +450,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
           setUsernameStatus('invalid');
           setFormError('Username must be 3–24 lowercase letters, numbers, or underscores.');
         } else {
-          setFormError('Could not save profile to the cloud right now. Please try again.');
+          setFormError('Could not save profile right now. Please try again.');
         }
         return;
       }
@@ -434,11 +494,15 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
       .slice(0, 6);
   }, [isViewingOther, preferences.studyInterests, viewedProfile?.studyInterests]);
 
+  const activeUploads = isViewingOther ? viewedUploads : myUploads;
   const activeNotesCount = isViewingOther ? viewedProfile!.notesCount : totalNotes;
   const activeHours = isViewingOther ? viewedProfile!.focusHours : totalHours;
   const activeStreak = isViewingOther ? viewedProfile!.streakDays : streakDays;
   const activeGraph = isViewingOther ? viewedSocialGraph : mySocialGraph;
   const isFollowingViewed = isViewingOther && myFollowingIds.has(viewedProfile!.uid);
+
+  const showUsersInDropdown = searchFilter === 'all' || searchFilter === 'users';
+  const showUploadsInDropdown = searchFilter === 'all' || searchFilter === 'uploads';
 
   return (
     <>
@@ -462,9 +526,9 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
               exit={{ opacity: 0, y: 12, scale: 0.97 }}
               transition={{ duration: 0.34, ease: FLOW_EASE }}
               onClick={(e) => e.stopPropagation()}
-              className="relative w-full max-w-[760px] max-h-[92vh] rounded-[30px] overflow-hidden bg-[#F4F1F7] border border-black/[0.08] shadow-[0_32px_90px_-24px_rgba(30,24,54,0.22),0_10px_28px_-10px_rgba(30,24,54,0.08)] flex flex-col my-auto text-[#141218]"
+              className="relative w-full max-w-[780px] max-h-[92vh] rounded-[30px] overflow-hidden bg-[#F4F1F7] border border-black/[0.08] shadow-[0_32px_90px_-24px_rgba(30,24,54,0.22),0_10px_28px_-10px_rgba(30,24,54,0.08)] flex flex-col my-auto text-[#141218]"
             >
-              {/* Top Bar with Brand + @username Search + Close */}
+              {/* Top Bar with Brand + Unified Search (Users + Files/Notes) + Close */}
               <div className="px-5 sm:px-6 py-4 bg-white/90 border-b border-black/[0.06] flex items-center gap-3">
                 <div className="inline-flex items-center gap-2 shrink-0">
                   <FocusXMark className="w-5 h-5" />
@@ -476,7 +540,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                   </span>
                 </div>
 
-                {/* Instagram-style Username Search */}
+                {/* Unified Search */}
                 <div ref={searchBoxRef} className="relative flex-1">
                   <Search className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -487,7 +551,7 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                       setSearchQuery(e.target.value);
                       setSearchFocused(true);
                     }}
-                    placeholder="Search users by @username..."
+                    placeholder="Search users (@username), files, documents, or notes..."
                     className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#F4F1F7] border border-black/[0.07] text-xs sm:text-sm text-[#141218] placeholder:text-[#8B8196] outline-none focus:bg-white focus:border-[#006948] transition-colors"
                   />
                   {searchQuery && (
@@ -509,95 +573,177 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: 4 }}
                         transition={{ duration: 0.18, ease: FLOW_EASE }}
-                        className="absolute left-0 right-0 mt-2 bg-white rounded-2xl border border-black/[0.08] shadow-xl p-2.5 max-h-64 overflow-y-auto z-40"
+                        className="absolute left-0 right-0 mt-2 bg-white rounded-2xl border border-black/[0.08] shadow-xl p-3 max-h-80 overflow-y-auto z-40 space-y-2.5"
                       >
-                        <div className="flex items-center justify-between px-2 pb-1.5 mb-1 border-b border-[#EFEAF2]">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#7C7286]">
-                            {searchQuery.trim() ? 'Matching Users' : 'Discover Scholars'}
-                          </span>
-                          {searchingUsers && (
-                            <Loader2 className="w-3.5 h-3.5 text-[#006948] animate-spin" />
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EFEAF2]">
+                          <div className="flex items-center gap-1">
+                            {([
+                              { id: 'all', label: 'All' },
+                              { id: 'users', label: `Users (${userResults.length})` },
+                              { id: 'uploads', label: `Files & Notes (${uploadResults.length})` },
+                            ] as const).map((tab) => (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setSearchFilter(tab.id)}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                                  searchFilter === tab.id
+                                    ? 'bg-[#006948] text-white'
+                                    : 'text-[#6E6678] hover:text-[#141218]'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            ))}
+                          </div>
+                          {searching && (
+                            <Loader2 className="w-3.5 h-3.5 text-[#006948] animate-spin shrink-0" />
                           )}
                         </div>
 
-                        {!searchingUsers && searchResults.length === 0 ? (
-                          <div className="py-5 text-center text-xs text-[#7C7286]">
-                            {searchQuery.trim()
-                              ? `No users found for "@${searchQuery.replace(/^@/, '')}".`
-                              : 'No other public users found yet.'}
-                          </div>
-                        ) : (
+                        {showUsersInDropdown && (
                           <div className="space-y-1">
-                            {searchResults.map((person) => {
-                              const isFollowing = myFollowingIds.has(person.uid);
-                              const isBusy = followBusyUid === person.uid;
-                              return (
-                                <div
-                                  key={person.uid}
-                                  onClick={() => {
-                                    setViewedProfile(person);
-                                    setViewMode('profile');
-                                    setSearchFocused(false);
-                                    setSearchQuery('');
-                                  }}
-                                  className="flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[#FAF8FB] cursor-pointer transition-colors"
-                                >
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    {person.photoURL ? (
-                                      <img
-                                        src={person.photoURL}
-                                        alt={person.displayName}
-                                        referrerPolicy="no-referrer"
-                                        className="w-9 h-9 rounded-full object-cover border border-black/[0.08] shrink-0"
-                                      />
-                                    ) : (
-                                      <div className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center shrink-0">
-                                        <ScholarAvatar
-                                          name={person.displayName}
-                                          size="sm"
-                                          tone="rose"
+                            <div className="px-1.5 text-[10px] font-semibold text-[#7C7286]">
+                              Users
+                            </div>
+                            {!searching && userResults.length === 0 ? (
+                              <div className="py-2 px-1.5 text-xs text-[#7C7286]">
+                                No matching users found.
+                              </div>
+                            ) : (
+                              userResults.slice(0, searchFilter === 'users' ? 8 : 3).map((person) => {
+                                const isFollowing = myFollowingIds.has(person.uid);
+                                const isBusy = followBusyUid === person.uid;
+                                return (
+                                  <div
+                                    key={person.uid}
+                                    onClick={() => {
+                                      setViewedProfile(person);
+                                      setProfileTab('uploads');
+                                      setViewMode('profile');
+                                      setSearchFocused(false);
+                                      setSearchQuery('');
+                                    }}
+                                    className="flex items-center justify-between gap-2.5 p-2 rounded-xl hover:bg-[#FAF8FB] cursor-pointer transition-colors"
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      {person.photoURL ? (
+                                        <img
+                                          src={person.photoURL}
+                                          alt={person.displayName}
+                                          referrerPolicy="no-referrer"
+                                          className="w-8 h-8 rounded-full object-cover border border-black/[0.08] shrink-0"
                                         />
-                                      </div>
-                                    )}
-                                    <div className="min-w-0">
-                                      <div className="text-xs font-bold text-[#141218] truncate">
-                                        @{person.username || 'scholar'}
-                                      </div>
-                                      <div className="text-[11px] text-[#6E6678] truncate">
-                                        {person.displayName}
+                                      ) : (
+                                        <div className="w-8 h-8 rounded-full overflow-hidden flex items-center justify-center shrink-0">
+                                          <ScholarAvatar
+                                            name={person.displayName}
+                                            size="sm"
+                                            tone="rose"
+                                          />
+                                        </div>
+                                      )}
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-bold text-[#141218] truncate">
+                                          @{person.username || 'scholar'}
+                                        </div>
+                                        <div className="text-[11px] text-[#6E6678] truncate">
+                                          {person.displayName}
+                                        </div>
                                       </div>
                                     </div>
-                                  </div>
 
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void handleToggleFollow({
-                                        uid: person.uid,
-                                        username: person.username,
-                                        displayName: person.displayName,
-                                        photoURL: person.photoURL,
-                                      });
-                                    }}
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
-                                      isFollowing
-                                        ? 'bg-[#F4F1F7] text-[#141218]'
-                                        : 'bg-[#006948] hover:bg-[#00553A] text-white'
-                                    }`}
-                                  >
-                                    {isBusy ? (
-                                      <Loader2 className="w-3 h-3 animate-spin" />
-                                    ) : isFollowing ? (
-                                      'Following'
-                                    ) : (
-                                      'Follow'
-                                    )}
-                                  </button>
-                                </div>
-                              );
-                            })}
+                                    <button
+                                      type="button"
+                                      disabled={isBusy}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        void handleToggleFollow({
+                                          uid: person.uid,
+                                          username: person.username,
+                                          displayName: person.displayName,
+                                          photoURL: person.photoURL,
+                                        });
+                                      }}
+                                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                                        isFollowing
+                                          ? 'bg-[#F4F1F7] text-[#141218]'
+                                          : 'bg-[#006948] hover:bg-[#00553A] text-white'
+                                      }`}
+                                    >
+                                      {isBusy ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : isFollowing ? (
+                                        'Following'
+                                      ) : (
+                                        'Follow'
+                                      )}
+                                    </button>
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+
+                        {showUploadsInDropdown && (
+                          <div className="space-y-1">
+                            <div className="px-1.5 text-[10px] font-semibold text-[#7C7286]">
+                              Uploaded Files, Documents &amp; Notes
+                            </div>
+                            {!searching && uploadResults.length === 0 ? (
+                              <div className="py-2 px-1.5 text-xs text-[#7C7286]">
+                                No matching uploads found.
+                              </div>
+                            ) : (
+                              uploadResults
+                                .slice(0, searchFilter === 'uploads' ? 10 : 5)
+                                .map((item) => {
+                                  const meta = getKindMeta(item.kind);
+                                  const KindIcon = meta.Icon;
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      onClick={() => {
+                                        setSearchFocused(false);
+                                        setActiveUploadDetail(item);
+                                      }}
+                                      className="flex items-start justify-between gap-2.5 p-2 rounded-xl hover:bg-[#FAF8FB] cursor-pointer transition-colors"
+                                    >
+                                      <div className="flex items-start gap-2.5 min-w-0">
+                                        <div className="w-8 h-8 rounded-lg bg-[#F4F1F7] flex items-center justify-center shrink-0 mt-0.5">
+                                          <KindIcon className={`w-4 h-4 ${meta.color}`} />
+                                        </div>
+                                        <div className="min-w-0">
+                                          <div className="text-xs font-bold text-[#141218] truncate">
+                                            {item.title}
+                                          </div>
+                                          <div className="text-[11px] text-[#6E6678] truncate">
+                                            {meta.label}
+                                            {item.subject ? ` · ${item.subject}` : ''}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              void handleOpenUserByUid(item.ownerId);
+                                            }}
+                                            className="mt-0.5 text-[11px] text-[#5C5366] hover:text-[#006948] cursor-pointer"
+                                          >
+                                            Uploaded by{' '}
+                                            <span className="font-semibold text-[#006948]">
+                                              @{item.ownerUsername || item.ownerName.toLowerCase().replace(/\s+/g, '_')}
+                                            </span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                      <span className="text-[11px] font-semibold text-[#006948] shrink-0 pt-0.5">
+                                        Open
+                                      </span>
+                                    </div>
+                                  );
+                                })
+                            )}
                           </div>
                         )}
                       </motion.div>
@@ -641,14 +787,13 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         className="rounded-xl bg-[#ECFDF5] border border-[#A7F3D0] px-3.5 py-2.5 text-xs text-[#065F46] font-medium flex items-center gap-2"
                       >
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>Profile updated and synced to your FocusX cloud account.</span>
+                        <span>Profile updated and synced to your FocusX account.</span>
                       </div>
                     )}
 
                     {/* Instagram-Style Profile Header Card */}
                     <div className="rounded-3xl bg-white border border-black/[0.07] shadow-[0_12px_36px_-18px_rgba(20,18,24,0.14)] p-6 sm:p-7">
                       <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
-                        {/* Circular Avatar */}
                         <div className="p-1.5 rounded-full bg-[#F4F1F7] shadow-[6px_6px_14px_rgba(166,154,180,0.28),-6px_-6px_14px_rgba(255,255,255,0.95)] shrink-0">
                           {activePhoto ? (
                             <img
@@ -664,7 +809,6 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                           )}
                         </div>
 
-                        {/* Handle + Action + Stats + Bio */}
                         <div className="flex-1 min-w-0 w-full text-center sm:text-left space-y-3.5">
                           <div className="flex flex-wrap items-center justify-center sm:justify-between gap-2.5">
                             <div className="flex items-center gap-1.5 min-w-0">
@@ -721,12 +865,16 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
 
                           {/* Instagram Stats Row */}
                           <div className="flex items-center justify-center sm:justify-start gap-6">
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="font-display text-base font-bold tabular-nums">
-                                {activeNotesCount}
+                            <button
+                              type="button"
+                              onClick={() => setProfileTab('uploads')}
+                              className="flex items-baseline gap-1.5 cursor-pointer group"
+                            >
+                              <span className="font-display text-base font-bold group-hover:text-[#006948] transition-colors tabular-nums">
+                                {activeUploads.length}
                               </span>
-                              <span className="text-xs text-[#6E6678]">notes</span>
-                            </div>
+                              <span className="text-xs text-[#6E6678]">uploads</span>
+                            </button>
 
                             <button
                               type="button"
@@ -834,29 +982,128 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         </div>
                       </div>
 
-                      {/* 3-Column Instagram-Style Highlights Strip */}
-                      <div className="grid grid-cols-3 gap-3 mt-6 pt-5 border-t border-[#EFEAF2]">
-                        <div className="rounded-2xl bg-[#F7F4F9] p-3.5 text-center">
-                          <Clock className="w-4 h-4 text-[#006948] mx-auto mb-1" />
-                          <div className="font-display text-lg font-bold tabular-nums">
-                            {Math.round(activeHours)}h
-                          </div>
-                          <div className="text-[11px] text-[#6E6678]">Focus Logged</div>
+                      {/* Profile > Uploads & Highlights Tabs */}
+                      <div className="mt-6 border-t border-[#EFEAF2]">
+                        <div className="flex items-center justify-center gap-8 border-b border-[#EFEAF2]">
+                          <button
+                            type="button"
+                            onClick={() => setProfileTab('uploads')}
+                            className={`relative py-3 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                              profileTab === 'uploads'
+                                ? 'text-[#141218]'
+                                : 'text-[#7C7286] hover:text-[#141218]'
+                            }`}
+                          >
+                            <FolderOpen className="w-3.5 h-3.5" />
+                            Uploads ({activeUploads.length})
+                            {profileTab === 'uploads' && (
+                              <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#141218]" />
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setProfileTab('highlights')}
+                            className={`relative py-3 inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                              profileTab === 'highlights'
+                                ? 'text-[#141218]'
+                                : 'text-[#7C7286] hover:text-[#141218]'
+                            }`}
+                          >
+                            <Grid3X3 className="w-3.5 h-3.5" />
+                            Highlights
+                            {profileTab === 'highlights' && (
+                              <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-[#141218]" />
+                            )}
+                          </button>
                         </div>
-                        <div className="rounded-2xl bg-[#F7F4F9] p-3.5 text-center">
-                          <FileText className="w-4 h-4 text-[#425FEC] mx-auto mb-1" />
-                          <div className="font-display text-lg font-bold tabular-nums">
-                            {activeNotesCount}
+
+                        {profileTab === 'uploads' ? (
+                          <div className="pt-4">
+                            {loadingUploads ? (
+                              <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#6E6678]">
+                                <Loader2 className="w-4 h-4 animate-spin text-[#006948]" />
+                                Loading uploads...
+                              </div>
+                            ) : activeUploads.length === 0 ? (
+                              <div className="rounded-2xl bg-[#F7F4F9] py-8 px-4 text-center space-y-1.5">
+                                <FolderOpen className="w-6 h-6 text-[#8B8196] mx-auto" />
+                                <div className="text-xs font-bold text-[#141218]">
+                                  No uploads yet
+                                </div>
+                                <p className="text-[11px] text-[#6E6678]">
+                                  {isViewingOther
+                                    ? `Notes and documents shared by @${activeUsername} will appear here.`
+                                    : 'Upload files or notes inside your workspace to share them here.'}
+                                </p>
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {activeUploads.map((item) => {
+                                  const meta = getKindMeta(item.kind);
+                                  const KindIcon = meta.Icon;
+                                  return (
+                                    <button
+                                      key={item.id}
+                                      type="button"
+                                      onClick={() => setActiveUploadDetail(item)}
+                                      className="rounded-2xl bg-[#F7F4F9] hover:bg-[#EFEBF4] p-3.5 text-left flex flex-col justify-between gap-2 transition-colors cursor-pointer"
+                                    >
+                                      <div>
+                                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                                          <span className={`inline-flex items-center gap-1 font-semibold ${meta.color}`}>
+                                            <KindIcon className="w-3.5 h-3.5" />
+                                            {meta.label}
+                                          </span>
+                                          <span className="text-[#7C7286] truncate">
+                                            {item.subject}
+                                          </span>
+                                        </div>
+                                        <div className="text-xs font-bold text-[#141218] mt-1 line-clamp-2">
+                                          {item.title}
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center justify-between text-[11px] text-[#6E6678]">
+                                        <span className="truncate">
+                                          @{item.ownerUsername || activeUsername}
+                                        </span>
+                                        <span className="tabular-nums">
+                                          {item.sizeBytes > 0
+                                            ? formatFileSize(item.sizeBytes)
+                                            : `${item.pages}p`}
+                                        </span>
+                                      </div>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
-                          <div className="text-[11px] text-[#6E6678]">Study Notes</div>
-                        </div>
-                        <div className="rounded-2xl bg-[#F7F4F9] p-3.5 text-center">
-                          <Flame className="w-4 h-4 text-[#E11D6C] mx-auto mb-1" />
-                          <div className="font-display text-lg font-bold tabular-nums">
-                            {activeStreak}d
+                        ) : (
+                          <div className="grid grid-cols-3 gap-3 pt-4">
+                            <div className="rounded-2xl bg-[#F7F4F9] p-3.5 text-center">
+                              <Clock className="w-4 h-4 text-[#006948] mx-auto mb-1" />
+                              <div className="font-display text-lg font-bold tabular-nums">
+                                {Math.round(activeHours)}h
+                              </div>
+                              <div className="text-[11px] text-[#6E6678]">Focus Logged</div>
+                            </div>
+                            <div className="rounded-2xl bg-[#F7F4F9] p-3.5 text-center">
+                              <FileText className="w-4 h-4 text-[#425FEC] mx-auto mb-1" />
+                              <div className="font-display text-lg font-bold tabular-nums">
+                                {activeNotesCount}
+                              </div>
+                              <div className="text-[11px] text-[#6E6678]">Study Notes</div>
+                            </div>
+                            <div className="rounded-2xl bg-[#F7F4F9] p-3.5 text-center">
+                              <Flame className="w-4 h-4 text-[#E11D6C] mx-auto mb-1" />
+                              <div className="font-display text-lg font-bold tabular-nums">
+                                {activeStreak}d
+                              </div>
+                              <div className="text-[11px] text-[#6E6678]">Study Streak</div>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-[#6E6678]">Study Streak</div>
-                        </div>
+                        )}
                       </div>
                     </div>
 
@@ -925,7 +1172,6 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                     </div>
 
                     <div className="rounded-3xl bg-white border border-black/[0.07] p-5 sm:p-6 space-y-4">
-                      {/* Row 1: Full Name & Unique Username */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
                           <label className="block text-xs font-semibold text-[#3C3545] mb-1">
@@ -1013,7 +1259,6 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Row 2: Phone + Visibility Toggle */}
                       <div className="rounded-2xl bg-[#FAF8FB] border border-black/[0.08] p-3.5">
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
                           <div className="sm:col-span-7">
@@ -1066,7 +1311,6 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Row 3: Bio */}
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-xs font-semibold text-[#3C3545]">Bio</label>
@@ -1084,7 +1328,6 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         />
                       </div>
 
-                      {/* Row 4: Institution & Major */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
                           <label className="block text-xs font-semibold text-[#3C3545] mb-1">
@@ -1123,7 +1366,6 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Row 5: Location & Website */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
                           <label className="block text-xs font-semibold text-[#3C3545] mb-1">
@@ -1162,7 +1404,6 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Row 6: Study Interests + Discoverable Toggle */}
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
                         <div className="sm:col-span-8">
                           <label className="block text-xs font-semibold text-[#3C3545] mb-1">
@@ -1260,6 +1501,15 @@ export const SiteProfileModal: React.FC<SiteProfileModalProps> = ({
         myFollowingIds={myFollowingIds}
         onToggleFollow={handleToggleFollow}
         onSelectUser={(uid) => void handleOpenUserByUid(uid)}
+        forceLight
+      />
+
+      <UploadDetailModal
+        item={activeUploadDetail}
+        onClose={() => setActiveUploadDetail(null)}
+        currentUserId={myUid}
+        onViewUploaderProfile={(uid) => void handleOpenUserByUid(uid)}
+        onSaveToMyNotes={onSaveUploadToMyNotes}
         forceLight
       />
     </>
