@@ -24,7 +24,11 @@ import {
   normalizeUsername,
   UsernameAvailability,
 } from '../utils/firebaseSync';
-import { loadUserWorkspaceFromRTDB } from '../utils/realtimeDbSync';
+import {
+  fetchUsernameFastFromRTDB,
+  getCachedUsernameForUid,
+  setCachedUsernameForUid,
+} from '../utils/realtimeDbSync';
 import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
 
 interface AuthModalProps {
@@ -202,6 +206,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [usernameStatus, setUsernameStatus] = useState<UsernameAvailability>('idle');
   const [needsUsernameStep, setNeedsUsernameStep] = useState(false);
   const [claimingUsername, setClaimingUsername] = useState(false);
+  const [resolvingProfile, setResolvingProfile] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [pendingGoogleUid, setPendingGoogleUid] = useState<string | null>(null);
   const [pendingGoogleName, setPendingGoogleName] = useState<string>('');
@@ -236,6 +241,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     if (open) {
       setMode(initialMode);
       setNeedsUsernameStep(false);
+      setResolvingProfile(false);
       setLocalError(null);
       setPendingGoogleUid(null);
       clearAuthError();
@@ -281,23 +287,60 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   }, [open, onClose, needsUsernameStep]);
 
   const checkExistingUsernameForUid = async (uid: string): Promise<string> => {
-    try {
-      const snap = await getDoc(doc(db, 'users', uid));
-      if (snap.exists()) {
+    // 0ms fast path: returning user already cached on this browser
+    const cached = getCachedUsernameForUid(uid);
+    if (cached) return cached;
+
+    // Parallel race: tiny 20-byte RTDB username node vs Firestore user doc (IndexedDB-cached)
+    const firestoreRead = (async (): Promise<string> => {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid));
+        if (!snap.exists()) return '';
         const existing = normalizeUsername(String((snap.data() as { username?: string }).username || ''));
-        if (isValidUsernameFormat(existing)) return existing;
+        return isValidUsernameFormat(existing) ? existing : '';
+      } catch {
+        return '';
       }
-    } catch {
-      // ignore and check RTDB
+    })();
+
+    const rtdbRead = fetchUsernameFastFromRTDB(uid).catch(() => '');
+
+    // Resolve immediately as soon as either source finds a valid username (with 2.2s safety cap)
+    const found = await new Promise<string>((resolve) => {
+      let settled = false;
+      let pending = 2;
+
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          resolve('');
+        }
+      }, 2200);
+
+      const handleCandidate = (val: string) => {
+        if (settled) return;
+        if (val && isValidUsernameFormat(val)) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve(val);
+          return;
+        }
+        pending -= 1;
+        if (pending === 0) {
+          settled = true;
+          window.clearTimeout(timer);
+          resolve('');
+        }
+      };
+
+      firestoreRead.then(handleCandidate);
+      rtdbRead.then(handleCandidate);
+    });
+
+    if (found) {
+      setCachedUsernameForUid(uid, found);
     }
-    try {
-      const rtdbData = await loadUserWorkspaceFromRTDB(uid);
-      const existing = normalizeUsername(String(rtdbData?.profile?.username || ''));
-      if (isValidUsernameFormat(existing)) return existing;
-    } catch {
-      // ignore
-    }
-    return '';
+    return found;
   };
 
   const handleGoogleClick = async () => {
@@ -305,20 +348,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     const signedInUser = await signInWithGoogle();
     if (!signedInUser) return;
 
-    const existingUsername = await checkExistingUsernameForUid(signedInUser.uid);
-    if (existingUsername) {
+    // Instant 0ms entry for returning users on this device
+    if (getCachedUsernameForUid(signedInUser.uid)) {
       onAuthSuccess();
       return;
     }
 
-    // First-time Google user (or no username yet): require choosing a unique @username
-    const seed = normalizeUsername(
-      (signedInUser.email?.split('@')[0] || signedInUser.displayName || 'scholar').replace(/\./g, '_')
-    );
-    setPendingGoogleUid(signedInUser.uid);
-    setPendingGoogleName(signedInUser.displayName || '');
-    setUsername(seed.length >= 3 ? seed : '');
-    setNeedsUsernameStep(true);
+    setResolvingProfile(true);
+    try {
+      const existingUsername = await checkExistingUsernameForUid(signedInUser.uid);
+      if (existingUsername) {
+        onAuthSuccess();
+        return;
+      }
+
+      // First-time Google user (or no username yet): require choosing a unique @username
+      const seed = normalizeUsername(
+        (signedInUser.email?.split('@')[0] || signedInUser.displayName || 'scholar').replace(/\./g, '_')
+      );
+      setPendingGoogleUid(signedInUser.uid);
+      setPendingGoogleName(signedInUser.displayName || '');
+      setUsername(seed.length >= 3 ? seed : '');
+      setNeedsUsernameStep(true);
+    } finally {
+      setResolvingProfile(false);
+    }
   };
 
   const handleClaimGoogleUsername = async (e: React.FormEvent) => {
@@ -348,6 +402,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           setLocalError(`@${cleaned} was just claimed. Please choose another username.`);
           return;
         }
+      }
+      if (pendingGoogleUid) {
+        setCachedUsernameForUid(pendingGoogleUid, cleaned);
       }
       setNeedsUsernameStep(false);
       onAuthSuccess();
@@ -841,14 +898,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       {/* Primary Google Sign-In Button */}
                       <motion.button
                         type="button"
-                        disabled={signingIn}
+                        disabled={signingIn || resolvingProfile}
                         whileHover={{ y: -1 }}
                         whileTap={{ scale: 0.98 }}
                         onClick={handleGoogleClick}
                         className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-white hover:bg-[#FAFAFC] border border-black/[0.10] text-[#141218] text-sm font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
                       >
-                        <GoogleIcon />
-                        <span>{signingIn ? 'Connecting...' : 'Continue with Google'}</span>
+                        {signingIn || resolvingProfile ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-[#006948]" />
+                        ) : (
+                          <GoogleIcon />
+                        )}
+                        <span>
+                          {resolvingProfile
+                            ? 'Opening workspace...'
+                            : signingIn
+                              ? 'Connecting...'
+                              : 'Continue with Google'}
+                        </span>
                       </motion.button>
 
                       {/* Divider */}

@@ -425,18 +425,108 @@ export async function uploadUserFileToFirebase(
   }
 }
 
+const UID_USERNAME_CACHE_PREFIX = 'focusx_uid_uname_';
+
+export function getCachedUsernameForUid(uid: string): string {
+  if (typeof window === 'undefined' || !uid) return '';
+  try {
+    const val = window.localStorage.getItem(`${UID_USERNAME_CACHE_PREFIX}${uid}`) || '';
+    return /^[a-z0-9_]{3,24}$/.test(val) ? val : '';
+  } catch {
+    return '';
+  }
+}
+
+export function setCachedUsernameForUid(uid: string, username: string): void {
+  if (typeof window === 'undefined' || !uid) return;
+  const cleaned = username.trim().toLowerCase().replace(/^@+/, '');
+  if (!/^[a-z0-9_]{3,24}$/.test(cleaned)) return;
+  try {
+    window.localStorage.setItem(`${UID_USERNAME_CACHE_PREFIX}${uid}`, cleaned);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/**
+ * Ultra-fast ~20-byte username lookup from RTDB without downloading the full workspace tree.
+ */
+export async function fetchUsernameFastFromRTDB(uid: string): Promise<string> {
+  const safeUid = sanitizeKey(uid, 'user');
+  const readNode = async (path: string): Promise<string> => {
+    try {
+      const snap = await get(dbRef(rtdb, path));
+      if (!snap.exists()) return '';
+      const raw = String(snap.val() || '')
+        .trim()
+        .toLowerCase()
+        .replace(/^@+/, '');
+      return /^[a-z0-9_]{3,24}$/.test(raw) ? raw : '';
+    } catch {
+      return '';
+    }
+  };
+
+  // Resolve as soon as either tiny node yields a valid username
+  return new Promise<string>((resolve) => {
+    let settled = false;
+    let remaining = 2;
+    const paths = [
+      `users/${safeUid}/profile/username`,
+      `publicProfiles/${safeUid}/username`,
+    ];
+    for (const p of paths) {
+      readNode(p).then((uname) => {
+        if (settled) return;
+        if (uname) {
+          settled = true;
+          setCachedUsernameForUid(uid, uname);
+          resolve(uname);
+          return;
+        }
+        remaining -= 1;
+        if (remaining === 0) {
+          settled = true;
+          resolve('');
+        }
+      });
+    }
+  });
+}
+
 /**
  * Hydrates a returning user's saved profile, tasks, focus logs, books, highlights,
- * notes, handwriting artifacts, and brain game scores from Firebase Realtime Database.
+ * notes, handwriting artifacts, and brain game scores in parallel (skipping heavy uploadedFiles blobs).
  */
 export async function loadUserWorkspaceFromRTDB(uid: string): Promise<HydratedRTDBWorkspace | null> {
   try {
     const safeUid = sanitizeKey(uid, 'user');
-    const snap = await get(dbRef(rtdb, `users/${safeUid}`));
-    if (!snap.exists()) return null;
+    const keys = [
+      'profile',
+      'tasks',
+      'focusLogs',
+      'books',
+      'highlights',
+      'notes',
+      'artifacts',
+      'gameScores',
+    ] as const;
 
-    const data = snap.val() as Record<string, unknown> | null;
-    if (!data || typeof data !== 'object') return null;
+    const snapshots = await Promise.all(
+      keys.map((k) => get(dbRef(rtdb, `users/${safeUid}/${k}`)).catch(() => null))
+    );
+
+    const byKey: Record<string, unknown> = {};
+    let hasAny = false;
+    keys.forEach((k, idx) => {
+      const snap = snapshots[idx];
+      if (snap && snap.exists()) {
+        byKey[k] = snap.val();
+        hasAny = true;
+      }
+    });
+
+    if (!hasAny) return null;
 
     const toArray = <T,>(obj: unknown): T[] | undefined => {
       if (!obj || typeof obj !== 'object') return undefined;
@@ -446,29 +536,33 @@ export async function loadUserWorkspaceFromRTDB(uid: string): Promise<HydratedRT
 
     const result: HydratedRTDBWorkspace = {};
 
-    if (data.profile && typeof data.profile === 'object') {
-      result.profile = data.profile as Partial<UserPreferences>;
+    if (byKey.profile && typeof byKey.profile === 'object') {
+      const prof = byKey.profile as Partial<UserPreferences>;
+      result.profile = prof;
+      if (typeof prof.username === 'string' && prof.username) {
+        setCachedUsernameForUid(uid, prof.username);
+      }
     }
-    const tasks = toArray<AcademicTask>(data.tasks);
+    const tasks = toArray<AcademicTask>(byKey.tasks);
     if (tasks) result.tasks = tasks;
 
-    const focusLogs = toArray<FocusSessionLog>(data.focusLogs);
+    const focusLogs = toArray<FocusSessionLog>(byKey.focusLogs);
     if (focusLogs) result.focusLogs = focusLogs;
 
-    const books = toArray<BookItem>(data.books);
+    const books = toArray<BookItem>(byKey.books);
     if (books) result.books = books;
 
-    const highlights = toArray<BookHighlight>(data.highlights);
+    const highlights = toArray<BookHighlight>(byKey.highlights);
     if (highlights) result.highlights = highlights;
 
-    const notes = toArray<StudyNote>(data.notes);
+    const notes = toArray<StudyNote>(byKey.notes);
     if (notes) result.notes = notes;
 
-    const artifacts = toArray<HandwritingArtifact>(data.artifacts);
+    const artifacts = toArray<HandwritingArtifact>(byKey.artifacts);
     if (artifacts) result.artifacts = artifacts;
 
-    if (data.gameScores && typeof data.gameScores === 'object') {
-      result.gameScores = data.gameScores as Partial<GameScores>;
+    if (byKey.gameScores && typeof byKey.gameScores === 'object') {
+      result.gameScores = byKey.gameScores as Partial<GameScores>;
     }
 
     return result;

@@ -82,6 +82,7 @@ import {
   saveNoteToRTDB,
   saveProfileToRTDB,
   saveTaskToRTDB,
+  setCachedUsernameForUid,
   uploadUserFileToFirebase,
 } from './utils/realtimeDbSync';
 import {
@@ -335,6 +336,7 @@ export default function App() {
             const mergedCloud = { ...preferences, ...cloudProfile };
             setPreferences((prev) => ({ ...prev, ...cloudProfile }));
             if (mergedCloud.username) {
+              setCachedUsernameForUid(user.uid, mergedCloud.username);
               void syncPublicProfileToCloud(user, mergedCloud, {
                 focusHours: Math.round(totalLoggedHours),
                 notesCount: notes.length + artifacts.length,
@@ -618,27 +620,30 @@ export default function App() {
 
       if (user) {
         const cleanedUsername = normalizeUsername(targetPrefs.username || '');
-        const rtdbResult = await saveProfileToRTDB(user, targetPrefs, preferences.username);
+        const [rtdbResult, cloudResult] = await Promise.all([
+          saveProfileToRTDB(user, targetPrefs, preferences.username),
+          user.emailVerified
+            ? saveUserProfileToCloud(user, targetPrefs)
+            : Promise.resolve<SaveProfileResult>({ ok: true }),
+        ]);
+
         if (!rtdbResult.ok && rtdbResult.reason === 'username-taken') {
           showToast('That username is already taken. Please pick another.');
           return { ok: false, reason: 'username-taken' };
         }
 
-        if (user.emailVerified) {
-          const cloudResult = await saveUserProfileToCloud(user, targetPrefs);
-          if (!cloudResult.ok) {
-            if (cloudResult.reason === 'username-taken') {
-              showToast('That username is already taken. Please pick another.');
-              return cloudResult;
-            }
-            if (cloudResult.reason === 'invalid-username') {
-              showToast('Username must be 3–24 lowercase letters, numbers, or underscores.');
-              return cloudResult;
-            }
-            if (!rtdbResult.ok) {
-              showToast('Saved locally. Cloud sync will retry shortly.');
-              return cloudResult;
-            }
+        if (user.emailVerified && !cloudResult.ok) {
+          if (cloudResult.reason === 'username-taken') {
+            showToast('That username is already taken. Please pick another.');
+            return cloudResult;
+          }
+          if (cloudResult.reason === 'invalid-username') {
+            showToast('Username must be 3–24 lowercase letters, numbers, or underscores.');
+            return cloudResult;
+          }
+          if (!rtdbResult.ok) {
+            showToast('Saved locally. Cloud sync will retry shortly.');
+            return cloudResult;
           }
         }
 
@@ -651,6 +656,7 @@ export default function App() {
           : targetPrefs;
 
         if (cleanedUsername) {
+          setCachedUsernameForUid(user.uid, cleanedUsername);
           setPreferences((prev) => ({
             ...prev,
             username: cleanedUsername,

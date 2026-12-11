@@ -95,6 +95,9 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
     setAuthError(null);
     try {
       const result = await signInWithPopup(auth, googleProvider);
+      // Immediately commit user state so workspace hydration begins on this exact tick
+      setUser(result.user);
+      setAuthReady(true);
       const isNew = Boolean(getAdditionalUserInfo(result)?.isNewUser);
       void recordAuthEventInRTDB(result.user, isNew ? 'signup' : 'login', 'google');
       return result.user;
@@ -172,18 +175,17 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
           website: '',
           studyInterests: '',
         };
-        await saveProfileToRTDB(result.user, initialPrefs);
-        await syncPublicProfileToCloud(result.user, initialPrefs, {
-          focusHours: 0,
-          notesCount: 0,
-          streakDays: 1,
-        });
+        await Promise.all([
+          saveProfileToRTDB(result.user, initialPrefs),
+          syncPublicProfileToCloud(result.user, initialPrefs, {
+            focusHours: 0,
+            notesCount: 0,
+            streakDays: 1,
+          }),
+        ]);
 
-        try {
-          await sendEmailVerification(result.user);
-        } catch {
-          // Verification email delivery failure should not block sign-up
-        }
+        // Send verification email in background so sign-up enters workspace immediately
+        void sendEmailVerification(result.user).catch(() => {});
         setUser(auth.currentUser ?? result.user);
         return result.user;
       } catch (err: unknown) {
@@ -215,7 +217,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
       )
         ? 'google'
         : 'email';
-      await recordAuthEventInRTDB(current, 'logout', provider);
+      void recordAuthEventInRTDB(current, 'logout', provider);
     }
     await signOut(auth);
   }, []);
