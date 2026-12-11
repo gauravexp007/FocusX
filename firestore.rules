@@ -234,6 +234,130 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'username',
+          'displayName',
+          'photoURL',
+          'bio',
+          'major',
+          'institution',
+          'location',
+          'website',
+          'studyInterests',
+          'publicPhone',
+          'isSearchable',
+          'focusHours',
+          'notesCount',
+          'streakDays',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'username',
+          'displayName',
+          'photoURL',
+          'bio',
+          'major',
+          'institution',
+          'location',
+          'website',
+          'studyInterests',
+          'publicPhone',
+          'isSearchable',
+          'focusHours',
+          'notesCount',
+          'streakDays',
+          'updatedAt'
+        ]) &&
+        data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.username is string &&
+        (data.username.size() == 0 || isValidUsername(data.username)) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        data.photoURL is string &&
+        data.photoURL.size() <= 500 &&
+        data.bio is string &&
+        data.bio.size() <= 260 &&
+        data.major is string &&
+        data.major.size() <= 80 &&
+        data.institution is string &&
+        data.institution.size() <= 100 &&
+        data.location is string &&
+        data.location.size() <= 80 &&
+        data.website is string &&
+        data.website.size() <= 200 &&
+        data.studyInterests is string &&
+        data.studyInterests.size() <= 160 &&
+        data.publicPhone is string &&
+        data.publicPhone.size() <= 24 &&
+        data.isSearchable is bool &&
+        data.focusHours is number &&
+        data.focusHours >= 0 &&
+        data.focusHours <= 100000 &&
+        data.notesCount is number &&
+        data.notesCount >= 0 &&
+        data.notesCount <= 10000 &&
+        data.streakDays is number &&
+        data.streakDays >= 0 &&
+        data.streakDays <= 10000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFollow(data) {
+      return data.keys().hasAll([
+          'followerId',
+          'followingId',
+          'followerUsername',
+          'followerName',
+          'followerPhoto',
+          'followingUsername',
+          'followingName',
+          'followingPhoto',
+          'isPublic',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'followerId',
+          'followingId',
+          'followerUsername',
+          'followerName',
+          'followerPhoto',
+          'followingUsername',
+          'followingName',
+          'followingPhoto',
+          'isPublic',
+          'createdAt'
+        ]) &&
+        data.followerId is string &&
+        isValidId(data.followerId) &&
+        data.followerId == request.auth.uid &&
+        data.followingId is string &&
+        isValidId(data.followingId) &&
+        data.followingId != request.auth.uid &&
+        data.followerUsername is string &&
+        data.followerUsername.size() <= 24 &&
+        data.followerName is string &&
+        data.followerName.size() >= 1 &&
+        data.followerName.size() <= 80 &&
+        data.followerPhoto is string &&
+        data.followerPhoto.size() <= 500 &&
+        data.followingUsername is string &&
+        data.followingUsername.size() <= 24 &&
+        data.followingName is string &&
+        data.followingName.size() >= 1 &&
+        data.followingName.size() <= 80 &&
+        data.followingPhoto is string &&
+        data.followingPhoto.size() <= 500 &&
+        data.isPublic is bool &&
+        data.isPublic == true &&
+        data.createdAt is timestamp;
+    }
+
     // --- Collection: /usernames/{username} (Global Unique Username Registry) ---
     match /usernames/{username} {
       // Allow single-document lookup by verified users to check username availability (no list/scraping)
@@ -253,6 +377,73 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() &&
         isValidUsername(username) &&
         existing().uid == request.auth.uid;
+    }
+
+    // --- Collection: /publicProfiles/{userId} (PII-Isolated Searchable Profile Directory) ---
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() &&
+        isValidId(userId) &&
+        (existing().isSearchable == true || request.auth.uid == userId);
+
+      allow list: if isSignedIn() &&
+        resource.data.isSearchable == true;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidPublicProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'username',
+          'displayName',
+          'photoURL',
+          'bio',
+          'major',
+          'institution',
+          'location',
+          'website',
+          'studyInterests',
+          'publicPhone',
+          'isSearchable',
+          'focusHours',
+          'notesCount',
+          'streakDays',
+          'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // --- Collection: /follows/{followId} (Follower / Following Social Graph) ---
+    match /follows/{followId} {
+      allow get: if isSignedIn() &&
+        isValidId(followId) &&
+        (
+          existing().isPublic == true ||
+          existing().followerId == request.auth.uid ||
+          existing().followingId == request.auth.uid
+        );
+
+      allow list: if isSignedIn() &&
+        resource.data.isPublic == true;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(followId) &&
+        isValidFollow(incoming()) &&
+        followId == request.auth.uid + '_' + incoming().followingId &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(followId) &&
+        existing().followerId == request.auth.uid;
     }
 
     // --- Collection: /users/{userId} (Private Account & PII strictly owner-only) ---

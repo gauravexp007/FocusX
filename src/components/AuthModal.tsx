@@ -2,16 +2,29 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import lottie, { AnimationItem } from 'lottie-web';
 import {
+  AlertCircle,
   ArrowRight,
+  AtSign,
+  CheckCircle2,
   Eye,
   EyeOff,
+  Loader2,
   Lock,
   Mail,
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import { SectionId } from '../types';
 import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
+import {
+  checkUsernameAvailability,
+  isValidUsernameFormat,
+  normalizeUsername,
+  UsernameAvailability,
+} from '../utils/firebaseSync';
+import { loadUserWorkspaceFromRTDB } from '../utils/realtimeDbSync';
 import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
 
 interface AuthModalProps {
@@ -20,6 +33,7 @@ interface AuthModalProps {
   targetSection?: SectionId | null;
   onClose: () => void;
   onAuthSuccess: () => void;
+  onUsernameClaimed?: (username: string, fullName?: string) => Promise<boolean>;
 }
 
 const SECTION_LABELS: Record<SectionId, string> = {
@@ -171,6 +185,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   targetSection,
   onClose,
   onAuthSuccess,
+  onUsernameClaimed,
 }) => {
   const {
     signingIn,
@@ -183,6 +198,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [usernameStatus, setUsernameStatus] = useState<UsernameAvailability>('idle');
+  const [needsUsernameStep, setNeedsUsernameStep] = useState(false);
+  const [claimingUsername, setClaimingUsername] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [pendingGoogleUid, setPendingGoogleUid] = useState<string | null>(null);
+  const [pendingGoogleName, setPendingGoogleName] = useState<string>('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -213,34 +235,163 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   useEffect(() => {
     if (open) {
       setMode(initialMode);
+      setNeedsUsernameStep(false);
+      setLocalError(null);
+      setPendingGoogleUid(null);
       clearAuthError();
     }
   }, [open, initialMode, clearAuthError]);
 
+  // Live debounced uniqueness validation for mandatory @username during Sign Up or Google onboarding
+  useEffect(() => {
+    if (!open || (mode !== 'signup' && !needsUsernameStep)) return;
+    const raw = username.trim();
+    const cleaned = normalizeUsername(raw);
+    if (!raw) {
+      setUsernameStatus('idle');
+      return;
+    }
+    if (!isValidUsernameFormat(cleaned)) {
+      setUsernameStatus('invalid');
+      return;
+    }
+
+    let cancelled = false;
+    setUsernameStatus('checking');
+    const timer = window.setTimeout(async () => {
+      const result = await checkUsernameAvailability(cleaned, pendingGoogleUid);
+      if (!cancelled) {
+        setUsernameStatus(result === 'idle' ? 'available' : result);
+      }
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [username, mode, needsUsernameStep, open, pendingGoogleUid]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !needsUsernameStep) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, needsUsernameStep]);
+
+  const checkExistingUsernameForUid = async (uid: string): Promise<string> => {
+    try {
+      const snap = await getDoc(doc(db, 'users', uid));
+      if (snap.exists()) {
+        const existing = normalizeUsername(String((snap.data() as { username?: string }).username || ''));
+        if (isValidUsernameFormat(existing)) return existing;
+      }
+    } catch {
+      // ignore and check RTDB
+    }
+    try {
+      const rtdbData = await loadUserWorkspaceFromRTDB(uid);
+      const existing = normalizeUsername(String(rtdbData?.profile?.username || ''));
+      if (isValidUsernameFormat(existing)) return existing;
+    } catch {
+      // ignore
+    }
+    return '';
+  };
 
   const handleGoogleClick = async () => {
+    setLocalError(null);
     const signedInUser = await signInWithGoogle();
-    if (signedInUser) {
+    if (!signedInUser) return;
+
+    const existingUsername = await checkExistingUsernameForUid(signedInUser.uid);
+    if (existingUsername) {
       onAuthSuccess();
+      return;
+    }
+
+    // First-time Google user (or no username yet): require choosing a unique @username
+    const seed = normalizeUsername(
+      (signedInUser.email?.split('@')[0] || signedInUser.displayName || 'scholar').replace(/\./g, '_')
+    );
+    setPendingGoogleUid(signedInUser.uid);
+    setPendingGoogleName(signedInUser.displayName || '');
+    setUsername(seed.length >= 3 ? seed : '');
+    setNeedsUsernameStep(true);
+  };
+
+  const handleClaimGoogleUsername = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    const cleaned = normalizeUsername(username);
+    if (!isValidUsernameFormat(cleaned)) {
+      setLocalError('Username must be 3–24 lowercase letters, numbers, or underscores.');
+      return;
+    }
+    if (usernameStatus === 'taken') {
+      setLocalError(`@${cleaned} is already taken. Please pick another unique username.`);
+      return;
+    }
+    setClaimingUsername(true);
+    try {
+      const availability = await checkUsernameAvailability(cleaned, pendingGoogleUid);
+      if (availability === 'taken') {
+        setUsernameStatus('taken');
+        setLocalError(`@${cleaned} is already taken. Please pick another unique username.`);
+        return;
+      }
+      if (onUsernameClaimed) {
+        const ok = await onUsernameClaimed(cleaned, pendingGoogleName || undefined);
+        if (!ok) {
+          setUsernameStatus('taken');
+          setLocalError(`@${cleaned} was just claimed. Please choose another username.`);
+          return;
+        }
+      }
+      setNeedsUsernameStep(false);
+      onAuthSuccess();
+    } finally {
+      setClaimingUsername(false);
     }
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLocalError(null);
     if (!email.trim() || !password) return;
-    const result =
-      mode === 'signup'
-        ? await signUpWithEmail(name, email, password)
-        : await signInWithEmail(email, password);
+
+    if (mode === 'signup') {
+      const cleaned = normalizeUsername(username);
+      if (!isValidUsernameFormat(cleaned)) {
+        setLocalError('Please choose a valid unique username (3–24 lowercase letters, numbers, or _).');
+        return;
+      }
+      if (usernameStatus === 'taken') {
+        setLocalError(`@${cleaned} is already taken. Please try another username.`);
+        return;
+      }
+      const result = await signUpWithEmail(name, email, password, cleaned);
+      if (result) {
+        if (onUsernameClaimed) {
+          await onUsernameClaimed(cleaned, name.trim() || undefined);
+        }
+        onAuthSuccess();
+      }
+      return;
+    }
+
+    const result = await signInWithEmail(email, password);
     if (result) {
+      const existingUsername = await checkExistingUsernameForUid(result.uid);
+      if (!existingUsername) {
+        setPendingGoogleUid(result.uid);
+        setPendingGoogleName(result.displayName || '');
+        const seed = normalizeUsername((result.email?.split('@')[0] || 'scholar').replace(/\./g, '_'));
+        setUsername(seed.length >= 3 ? seed : '');
+        setNeedsUsernameStep(true);
+        return;
+      }
       onAuthSuccess();
     }
   };
@@ -520,189 +671,378 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </button>
 
                 <div className="relative z-10">
-                  <div className="mb-6 pr-8">
-                    <div
-                      className="text-xs font-semibold mb-1.5 transition-colors duration-700"
-                      style={{ color: activeSlide.accentHex }}
-                    >
-                      {destinationName}
-                    </div>
-                    <h2
-                      id="focusx-auth-title"
-                      className="fx-lemon text-2xl sm:text-[26px] font-bold text-[#141218] leading-tight"
-                    >
-                      {mode === 'login' ? 'Welcome back' : 'Create your account'}
-                    </h2>
-                    <p className="text-sm text-[#4F4759] mt-1.5">
-                      {mode === 'login'
-                        ? 'Sign in with Firebase to sync your focus sessions, tasks, and preferences.'
-                        : 'Join FocusX to save your study streak, tasks, and notes to your account.'}
-                    </p>
-                  </div>
-
-                  {/* Mode Switcher */}
-                  <div className="grid grid-cols-2 p-1 rounded-xl bg-black/[0.05] mb-5">
-                    {(['login', 'signup'] as const).map((tab) => {
-                      const active = mode === tab;
-                      return (
-                        <button
-                          key={tab}
-                          type="button"
-                          onClick={() => {
-                            setMode(tab);
-                            clearAuthError();
-                          }}
-                          className={`relative py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                            active
-                              ? 'text-[#141218]'
-                              : 'text-[#5C5366] hover:text-[#141218]'
-                          }`}
+                  {needsUsernameStep ? (
+                    <form onSubmit={handleClaimGoogleUsername} className="space-y-4">
+                      <div className="pr-8">
+                        <div
+                          className="text-xs font-semibold mb-1.5"
+                          style={{ color: activeSlide.accentHex }}
                         >
-                          {active && (
-                            <motion.span
-                              layoutId="focusx-auth-mode-bg"
-                              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                              className="absolute inset-0 bg-white rounded-lg shadow-xs"
-                            />
-                          )}
-                          <span className="relative z-10">
-                            {tab === 'login' ? 'Log In' : 'Sign Up'}
+                          One Last Step
+                        </div>
+                        <h2
+                          id="focusx-auth-title"
+                          className="fx-lemon text-2xl sm:text-[26px] font-bold text-[#141218] leading-tight"
+                        >
+                          Choose your @username
+                        </h2>
+                        <p className="text-sm text-[#4F4759] mt-1.5">
+                          Pick a unique FocusX username so classmates and friends can find and follow your profile.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-[#3C3545] mb-1">
+                          Unique Username <span className="text-[#E11D6C]">*</span>
+                        </label>
+                        <div className="relative">
+                          <AtSign className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            required
+                            autoFocus
+                            maxLength={24}
+                            value={username}
+                            onChange={(e) => {
+                              setLocalError(null);
+                              setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+                            }}
+                            placeholder="gaurav_focus"
+                            className={`w-full pl-10 pr-9 py-2.5 rounded-xl bg-white/90 border text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white transition-colors ${
+                              usernameStatus === 'taken' || usernameStatus === 'invalid'
+                                ? 'border-[#E11D6C] focus:border-[#E11D6C]'
+                                : usernameStatus === 'available' || usernameStatus === 'owned'
+                                  ? 'border-[#10B981] focus:border-[#006948]'
+                                  : 'border-black/[0.10] focus:border-[#006948]'
+                            }`}
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2">
+                            {usernameStatus === 'checking' && (
+                              <Loader2 className="w-4 h-4 text-[#7C7286] animate-spin" />
+                            )}
+                            {(usernameStatus === 'available' || usernameStatus === 'owned') && (
+                              <CheckCircle2 className="w-4 h-4 text-[#006948]" />
+                            )}
+                            {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
+                              <AlertCircle className="w-4 h-4 text-[#E11D6C]" />
+                            )}
                           </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        </div>
+                        <div className="mt-1.5 min-h-[16px] text-[11px]">
+                          {usernameStatus === 'checking' && (
+                            <span className="text-[#6E6678]">Checking availability...</span>
+                          )}
+                          {(usernameStatus === 'available' || usernameStatus === 'owned') && (
+                            <span className="text-[#006948] font-medium">
+                              @{username} is available
+                            </span>
+                          )}
+                          {usernameStatus === 'taken' && (
+                            <span className="text-[#E11D6C] font-medium">
+                              @{username} is already taken — try another
+                            </span>
+                          )}
+                          {usernameStatus === 'invalid' && (
+                            <span className="text-[#B45309]">
+                              Use 3–24 lowercase letters, numbers, or underscores
+                            </span>
+                          )}
+                          {usernameStatus === 'idle' && (
+                            <span className="text-[#7C7286]">
+                              3–24 lowercase letters, numbers, or underscores
+                            </span>
+                          )}
+                        </div>
+                      </div>
 
-                  {/* Primary Google Sign-In Button */}
-                  <motion.button
-                    type="button"
-                    disabled={signingIn}
-                    whileHover={{ y: -1 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={handleGoogleClick}
-                    className="w-full flex items-center justify-center gap-2.5 py-3 px-4 rounded-xl bg-white hover:bg-[#FAFAFC] border border-black/[0.10] text-[#141218] text-sm font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    <GoogleIcon />
-                    <span>{signingIn ? 'Connecting...' : 'Continue with Google'}</span>
-                  </motion.button>
-
-                  {/* Divider */}
-                  <div className="flex items-center gap-3 my-5">
-                    <div className="flex-1 h-px bg-black/[0.09]" />
-                    <span className="text-[11px] font-medium text-[#6B6275]">
-                      or with email
-                    </span>
-                    <div className="flex-1 h-px bg-black/[0.09]" />
-                  </div>
-
-                  {/* Email / Password Form */}
-                  <form onSubmit={handleEmailSubmit} className="space-y-3.5">
-                    <AnimatePresence initial={false}>
-                      {mode === 'signup' && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={{ opacity: 0, height: 0 }}
-                          transition={{ duration: 0.24, ease: FLOW_EASE }}
-                          className="overflow-hidden"
+                      {(localError || authError) && (
+                        <div
+                          role="alert"
+                          className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-3.5 py-2.5 text-xs text-[#9F1239] leading-relaxed"
                         >
+                          {localError || authError}
+                        </div>
+                      )}
+
+                      <motion.button
+                        type="submit"
+                        disabled={
+                          claimingUsername ||
+                          usernameStatus === 'checking' ||
+                          usernameStatus === 'taken' ||
+                          !isValidUsernameFormat(username)
+                        }
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.98 }}
+                        className="group w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-55 shadow-sm"
+                      >
+                        <span>
+                          {claimingUsername ? 'Claiming username...' : 'Claim Username & Continue'}
+                        </span>
+                        <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+                      </motion.button>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="mb-5 pr-8">
+                        <div
+                          className="text-xs font-semibold mb-1.5 transition-colors duration-700"
+                          style={{ color: activeSlide.accentHex }}
+                        >
+                          {destinationName}
+                        </div>
+                        <h2
+                          id="focusx-auth-title"
+                          className="fx-lemon text-2xl sm:text-[26px] font-bold text-[#141218] leading-tight"
+                        >
+                          {mode === 'login' ? 'Welcome back' : 'Create your account'}
+                        </h2>
+                        <p className="text-sm text-[#4F4759] mt-1.5">
+                          {mode === 'login'
+                            ? 'Sign in with Firebase to sync your focus sessions, tasks, and profile.'
+                            : 'Claim your unique @username and join FocusX.'}
+                        </p>
+                      </div>
+
+                      {/* Mode Switcher */}
+                      <div className="grid grid-cols-2 p-1 rounded-xl bg-black/[0.05] mb-4">
+                        {(['login', 'signup'] as const).map((tab) => {
+                          const active = mode === tab;
+                          return (
+                            <button
+                              key={tab}
+                              type="button"
+                              onClick={() => {
+                                setMode(tab);
+                                setLocalError(null);
+                                clearAuthError();
+                              }}
+                              className={`relative py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                                active
+                                  ? 'text-[#141218]'
+                                  : 'text-[#5C5366] hover:text-[#141218]'
+                              }`}
+                            >
+                              {active && (
+                                <motion.span
+                                  layoutId="focusx-auth-mode-bg"
+                                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                                  className="absolute inset-0 bg-white rounded-lg shadow-xs"
+                                />
+                              )}
+                              <span className="relative z-10">
+                                {tab === 'login' ? 'Log In' : 'Sign Up'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Primary Google Sign-In Button */}
+                      <motion.button
+                        type="button"
+                        disabled={signingIn}
+                        whileHover={{ y: -1 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={handleGoogleClick}
+                        className="w-full flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl bg-white hover:bg-[#FAFAFC] border border-black/[0.10] text-[#141218] text-sm font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        <GoogleIcon />
+                        <span>{signingIn ? 'Connecting...' : 'Continue with Google'}</span>
+                      </motion.button>
+
+                      {/* Divider */}
+                      <div className="flex items-center gap-3 my-4">
+                        <div className="flex-1 h-px bg-black/[0.09]" />
+                        <span className="text-[11px] font-medium text-[#6B6275]">
+                          or with email
+                        </span>
+                        <div className="flex-1 h-px bg-black/[0.09]" />
+                      </div>
+
+                      {/* Email / Password Form */}
+                      <form onSubmit={handleEmailSubmit} className="space-y-3">
+                        <AnimatePresence initial={false}>
+                          {mode === 'signup' && (
+                            <motion.div
+                              initial={{ opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={{ opacity: 0, height: 0 }}
+                              transition={{ duration: 0.24, ease: FLOW_EASE }}
+                              className="overflow-hidden space-y-3"
+                            >
+                              <div>
+                                <label className="block text-xs font-semibold text-[#3C3545] mb-1">
+                                  Full Name <span className="text-[#E11D6C]">*</span>
+                                </label>
+                                <div className="relative">
+                                  <UserIcon className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    placeholder="Gaurav Kumar"
+                                    required={mode === 'signup'}
+                                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-xs font-semibold text-[#3C3545] mb-1">
+                                  Unique Username <span className="text-[#E11D6C]">*</span>
+                                </label>
+                                <div className="relative">
+                                  <AtSign className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    maxLength={24}
+                                    value={username}
+                                    onChange={(e) => {
+                                      setLocalError(null);
+                                      setUsername(
+                                        e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '')
+                                      );
+                                    }}
+                                    placeholder="gaurav_focus"
+                                    required={mode === 'signup'}
+                                    className={`w-full pl-10 pr-9 py-2.5 rounded-xl bg-white/90 border text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white transition-colors ${
+                                      usernameStatus === 'taken' || usernameStatus === 'invalid'
+                                        ? 'border-[#E11D6C] focus:border-[#E11D6C]'
+                                        : usernameStatus === 'available' || usernameStatus === 'owned'
+                                          ? 'border-[#10B981] focus:border-[#006948]'
+                                          : 'border-black/[0.10] focus:border-[#006948]'
+                                    }`}
+                                  />
+                                  <span className="absolute right-3 top-1/2 -translate-y-1/2">
+                                    {usernameStatus === 'checking' && (
+                                      <Loader2 className="w-4 h-4 text-[#7C7286] animate-spin" />
+                                    )}
+                                    {(usernameStatus === 'available' || usernameStatus === 'owned') && (
+                                      <CheckCircle2 className="w-4 h-4 text-[#006948]" />
+                                    )}
+                                    {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
+                                      <AlertCircle className="w-4 h-4 text-[#E11D6C]" />
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="mt-1 min-h-[15px] text-[11px]">
+                                  {usernameStatus === 'checking' && (
+                                    <span className="text-[#6E6678]">Checking availability...</span>
+                                  )}
+                                  {(usernameStatus === 'available' || usernameStatus === 'owned') && (
+                                    <span className="text-[#006948] font-medium">
+                                      @{username} is available
+                                    </span>
+                                  )}
+                                  {usernameStatus === 'taken' && (
+                                    <span className="text-[#E11D6C] font-medium">
+                                      Username taken — choose another
+                                    </span>
+                                  )}
+                                  {usernameStatus === 'invalid' && (
+                                    <span className="text-[#B45309]">
+                                      3–24 lowercase letters, numbers, or _
+                                    </span>
+                                  )}
+                                  {usernameStatus === 'idle' && (
+                                    <span className="text-[#7C7286]">
+                                      Mandatory unique handle (e.g. alex_studies)
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+
+                        <div>
                           <label className="block text-xs font-semibold text-[#3C3545] mb-1">
-                            Full Name
+                            Email Address
                           </label>
                           <div className="relative">
-                            <UserIcon className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Mail className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
-                              type="text"
-                              value={name}
-                              onChange={(e) => setName(e.target.value)}
-                              placeholder="Gaurav Kumar"
-                              required={mode === 'signup'}
+                              type="email"
+                              value={email}
+                              onChange={(e) => setEmail(e.target.value)}
+                              placeholder="you@university.edu"
+                              required
+                              autoComplete="email"
                               className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
                             />
                           </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                        </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold text-[#3C3545] mb-1">
-                        Email Address
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="you@university.edu"
-                          required
-                          autoComplete="email"
-                          className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
-                        />
-                      </div>
-                    </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-[#3C3545] mb-1">
+                            Password
+                          </label>
+                          <div className="relative">
+                            <Lock className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type={showPassword ? 'text' : 'password'}
+                              value={password}
+                              onChange={(e) => setPassword(e.target.value)}
+                              placeholder={
+                                mode === 'signup' ? 'At least 6 characters' : 'Enter your password'
+                              }
+                              required
+                              minLength={6}
+                              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                              className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setShowPassword((s) => !s)}
+                              aria-label={showPassword ? 'Hide password' : 'Show password'}
+                              className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7C7286] hover:text-[#141218] cursor-pointer"
+                            >
+                              {showPassword ? (
+                                <EyeOff className="w-4 h-4" />
+                              ) : (
+                                <Eye className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
 
-                    <div>
-                      <label className="block text-xs font-semibold text-[#3C3545] mb-1">
-                        Password
-                      </label>
-                      <div className="relative">
-                        <Lock className="w-4 h-4 text-[#7C7286] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type={showPassword ? 'text' : 'password'}
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder={
-                            mode === 'signup' ? 'At least 6 characters' : 'Enter your password'
+                        {(localError || authError) && (
+                          <div
+                            role="alert"
+                            className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-3.5 py-2.5 text-xs text-[#9F1239] leading-relaxed"
+                          >
+                            {localError || authError}
+                          </div>
+                        )}
+
+                        <motion.button
+                          type="submit"
+                          disabled={
+                            signingIn ||
+                            (mode === 'signup' &&
+                              (usernameStatus === 'checking' ||
+                                usernameStatus === 'taken' ||
+                                !isValidUsernameFormat(username)))
                           }
-                          required
-                          minLength={6}
-                          autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                          className="w-full pl-10 pr-10 py-2.5 rounded-xl bg-white/90 border border-black/[0.10] text-sm text-[#141218] placeholder:text-[#8E8499] outline-none focus:bg-white focus:border-[#006948] transition-colors"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword((s) => !s)}
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#7C7286] hover:text-[#141218] cursor-pointer"
+                          whileHover={{ y: -1 }}
+                          whileTap={{ scale: 0.98 }}
+                          className="group w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-55 shadow-sm mt-1"
                         >
-                          {showPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {authError && (
-                      <div
-                        role="alert"
-                        className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-3.5 py-2.5 text-xs text-[#9F1239] leading-relaxed"
-                      >
-                        {authError}
-                      </div>
-                    )}
-
-                    <motion.button
-                      type="submit"
-                      disabled={signingIn}
-                      whileHover={{ y: -1 }}
-                      whileTap={{ scale: 0.98 }}
-                      className="group w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-sm font-semibold transition-colors cursor-pointer disabled:opacity-60 shadow-sm mt-1"
-                    >
-                      <HoverRollText
-                        text={
-                          signingIn
-                            ? 'Please wait...'
-                            : mode === 'login'
-                              ? 'Log In to FocusX'
-                              : 'Create FocusX Account'
-                        }
-                      />
-                      <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5" />
-                    </motion.button>
-                  </form>
+                          <HoverRollText
+                            text={
+                              signingIn
+                                ? 'Please wait...'
+                                : mode === 'login'
+                                  ? 'Log In to FocusX'
+                                  : 'Create FocusX Account'
+                            }
+                          />
+                          <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5" />
+                        </motion.button>
+                      </form>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

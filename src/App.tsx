@@ -83,6 +83,7 @@ import {
   saveTaskToRTDB,
   uploadUserFileToFirebase,
 } from './utils/realtimeDbSync';
+import { syncPublicProfileToCloud } from './utils/socialService';
 
 function usePersistentState<T>(key: string, initialValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [state, setState] = useState<T>(() => {
@@ -278,7 +279,15 @@ export default function App() {
           const rtdbData = await loadUserWorkspaceFromRTDB(user.uid);
           if (cancelled || !rtdbData) return;
           if (rtdbData.profile) {
+            const mergedRtdb = { ...preferences, ...rtdbData.profile };
             setPreferences((prev) => ({ ...prev, ...rtdbData.profile }));
+            if (mergedRtdb.username) {
+              void syncPublicProfileToCloud(user, mergedRtdb, {
+                focusHours: Math.round(totalLoggedHours),
+                notesCount: notes.length + artifacts.length,
+                streakDays: 14,
+              });
+            }
           }
           if (rtdbData.tasks && rtdbData.tasks.length > 0) {
             setTasks(rtdbData.tasks);
@@ -315,7 +324,15 @@ export default function App() {
           const cloudProfile = await ensureAndLoadUserProfile(user, preferences);
           if (cancelled) return;
           if (cloudProfile) {
+            const mergedCloud = { ...preferences, ...cloudProfile };
             setPreferences((prev) => ({ ...prev, ...cloudProfile }));
+            if (mergedCloud.username) {
+              void syncPublicProfileToCloud(user, mergedCloud, {
+                focusHours: Math.round(totalLoggedHours),
+                notesCount: notes.length + artifacts.length,
+                streakDays: 14,
+              });
+            }
           }
           const [cloudTasks, cloudLogs] = await Promise.all([
             loadCloudTasks(user.uid),
@@ -611,6 +628,14 @@ export default function App() {
           }
         }
 
+        const syncedPrefs: UserPreferences = cleanedUsername
+          ? {
+              ...targetPrefs,
+              username: cleanedUsername,
+              handle: `@${cleanedUsername}`,
+            }
+          : targetPrefs;
+
         if (cleanedUsername) {
           setPreferences((prev) => ({
             ...prev,
@@ -619,6 +644,12 @@ export default function App() {
           }));
         }
 
+        void syncPublicProfileToCloud(user, syncedPrefs, {
+          focusHours: Math.round(totalLoggedHours),
+          notesCount: notes.length + artifacts.length,
+          streakDays: 14,
+        });
+
         showToast('Saved and synced your FocusX profile to Firebase Database.');
         return { ok: true, savedUsername: cleanedUsername || undefined };
       }
@@ -626,7 +657,23 @@ export default function App() {
       showToast('FocusX profile saved locally.');
       return { ok: true };
     },
-    [preferences, setPreferences, showToast, user]
+    [artifacts.length, notes.length, preferences, setPreferences, showToast, totalLoggedHours, user]
+  );
+
+  const handleUsernameClaimed = useCallback(
+    async (claimedUsername: string, fullName?: string): Promise<boolean> => {
+      const cleaned = normalizeUsername(claimedUsername);
+      if (!cleaned) return false;
+      const nextPrefs: UserPreferences = {
+        ...preferences,
+        studentName: (fullName || preferences.studentName || user?.displayName || 'FocusX Scholar').trim(),
+        username: cleaned,
+        handle: `@${cleaned}`,
+      };
+      const result = await handleSavePreferences(nextPrefs);
+      return result.ok;
+    },
+    [handleSavePreferences, preferences, user?.displayName]
   );
 
   const handleSignOut = useCallback(async () => {
@@ -1217,6 +1264,8 @@ export default function App() {
                     totalHours={totalLoggedHours}
                     streakDays={14}
                     totalPulse={gameScores.totalPulse}
+                    notes={notes}
+                    artifacts={artifacts}
                     onResetAllData={handleResetAllData}
                     onNotify={showToast}
                     firebaseUser={
@@ -1294,6 +1343,9 @@ export default function App() {
         onOpenAuthModal={handleOpenAuthModal}
         onOpenWorkspace={() => handleEnterWorkspace('overview')}
         onSignOut={handleSignOut}
+        totalNotes={notes.length + artifacts.length}
+        totalHours={totalLoggedHours}
+        streakDays={14}
         firebaseUser={
           user
             ? {
@@ -1317,6 +1369,7 @@ export default function App() {
           setPendingTargetSection(null);
         }}
         onAuthSuccess={handleAuthModalSuccess}
+        onUsernameClaimed={handleUsernameClaimed}
       />
     </MotionConfig>
   );

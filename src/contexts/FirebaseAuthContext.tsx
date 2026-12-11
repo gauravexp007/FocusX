@@ -11,7 +11,14 @@ import {
   User,
 } from 'firebase/auth';
 import { auth, googleProvider } from '../firebase';
-import { recordAuthEventInRTDB } from '../utils/realtimeDbSync';
+import { INITIAL_PREFERENCES } from '../data/initialData';
+import {
+  checkUsernameAvailability,
+  isValidUsernameFormat,
+  normalizeUsername,
+} from '../utils/firebaseSync';
+import { recordAuthEventInRTDB, saveProfileToRTDB } from '../utils/realtimeDbSync';
+import { syncPublicProfileToCloud } from '../utils/socialService';
 
 interface FirebaseAuthContextValue {
   user: User | null;
@@ -20,7 +27,12 @@ interface FirebaseAuthContextValue {
   authError: string | null;
   signInWithGoogle: () => Promise<User | null>;
   signInWithEmail: (email: string, password: string) => Promise<User | null>;
-  signUpWithEmail: (name: string, email: string, password: string) => Promise<User | null>;
+  signUpWithEmail: (
+    name: string,
+    email: string,
+    password: string,
+    username: string
+  ) => Promise<User | null>;
   resendVerificationEmail: () => Promise<boolean>;
   signOutAccount: () => Promise<void>;
   clearAuthError: () => void;
@@ -112,16 +124,53 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
   );
 
   const signUpWithEmail = useCallback(
-    async (name: string, email: string, password: string): Promise<User | null> => {
+    async (
+      name: string,
+      email: string,
+      password: string,
+      username: string
+    ): Promise<User | null> => {
       setSigningIn(true);
       setAuthError(null);
       try {
+        const cleanedUsername = normalizeUsername(username);
+        if (!isValidUsernameFormat(cleanedUsername)) {
+          setAuthError('Please enter a valid username (3–24 lowercase letters, numbers, or underscores).');
+          return null;
+        }
+
+        const availability = await checkUsernameAvailability(cleanedUsername);
+        if (availability === 'taken') {
+          setAuthError(`@${cleanedUsername} is already taken. Please pick another unique username.`);
+          return null;
+        }
+
         const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
-        const trimmedName = name.trim();
+        const trimmedName = name.trim() || cleanedUsername;
         if (trimmedName) {
           await updateProfile(result.user, { displayName: trimmedName });
         }
         void recordAuthEventInRTDB(result.user, 'signup', 'email', trimmedName);
+
+        const initialPrefs = {
+          ...INITIAL_PREFERENCES,
+          studentName: trimmedName,
+          username: cleanedUsername,
+          handle: `@${cleanedUsername}`,
+          bio: '',
+          phoneNumber: '',
+          showPhonePublicly: false,
+          location: '',
+          website: '',
+          studyInterests: '',
+        };
+        await saveProfileToRTDB(result.user, initialPrefs);
+        await syncPublicProfileToCloud(result.user, initialPrefs, {
+          focusHours: 0,
+          notesCount: 0,
+          streakDays: 1,
+        });
+
         try {
           await sendEmailVerification(result.user);
         } catch {

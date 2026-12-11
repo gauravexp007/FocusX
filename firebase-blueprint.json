@@ -292,12 +292,173 @@
         "taskTitle",
         "createdAt"
       ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Searchable public FocusX profile card isolated from private PII (email and hidden phone are omitted).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^(|[a-z0-9_]{3,24})$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 260
+        },
+        "major": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "institution": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "website": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "studyInterests": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "publicPhone": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "isSearchable": {
+          "type": "boolean"
+        },
+        "focusHours": {
+          "type": "number"
+        },
+        "notesCount": {
+          "type": "number"
+        },
+        "streakDays": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "displayName",
+        "photoURL",
+        "bio",
+        "major",
+        "institution",
+        "location",
+        "website",
+        "studyInterests",
+        "publicPhone",
+        "isSearchable",
+        "focusHours",
+        "notesCount",
+        "streakDays",
+        "updatedAt"
+      ]
+    },
+    "FollowRelation": {
+      "title": "FollowRelation",
+      "description": "Directed follower-to-following edge keyed by {followerId}_{followingId}.",
+      "type": "object",
+      "properties": {
+        "followerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "followingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "followerUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "followerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "followerPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "followingUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "followingName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "followingPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "followerId",
+        "followingId",
+        "followerUsername",
+        "followerName",
+        "followerPhoto",
+        "followingUsername",
+        "followingName",
+        "followingPhoto",
+        "isPublic",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private user account document containing profile identity, PII email/phone, bio, and study preferences. Strictly owner-only."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "PII-isolated searchable public profile card for Instagram-style username search and profile viewing."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/FollowRelation" },
+      "description": "Directed social follow relationship edges keyed by {followerId}_{followingId}."
     },
     "/usernames/{username}": {
       "schema": { "$ref": "#/entities/UsernameReservation" },
