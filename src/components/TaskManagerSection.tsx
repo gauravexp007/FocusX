@@ -71,8 +71,12 @@ export const TaskManagerSection: React.FC<TaskManagerSectionProps> = ({
   const [quickPriority, setQuickPriority] = useState<Priority>('medium');
 
   // Add Task Modal Form State (no subject, with interactive clock time)
+  const todayIsoDate = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
   const [title, setTitle] = useState('');
-  const [dueDate, setDueDate] = useState('2026-11-29');
+  const [dueDate, setDueDate] = useState(todayIsoDate);
   const [dueTime, setDueTime] = useState('10:00 AM');
   const [priority, setPriority] = useState<Priority>('medium');
   const [estimatedBlocks, setEstimatedBlocks] = useState(2);
@@ -205,7 +209,7 @@ export const TaskManagerSection: React.FC<TaskManagerSectionProps> = ({
     });
     onAddTask({
       title: quickTitle.trim(),
-      dueDate: '2026-11-29',
+      dueDate: todayIsoDate(),
       dueLabel: `Due ${todayFormatted}`,
       dueTime: quickTime,
       priority: quickPriority,
@@ -227,7 +231,7 @@ export const TaskManagerSection: React.FC<TaskManagerSectionProps> = ({
       : 'Upcoming';
     onAddTask({
       title: title.trim(),
-      dueDate: dueDate || '2026-11-29',
+      dueDate: dueDate || todayIsoDate(),
       dueLabel: `Due ${formattedDue}`,
       dueTime,
       priority,
@@ -918,7 +922,12 @@ export const TaskManagerSection: React.FC<TaskManagerSectionProps> = ({
                     min={1}
                     max={12}
                     value={estimatedBlocks}
-                    onChange={(e) => setEstimatedBlocks(Number(e.target.value))}
+                    onChange={(e) => {
+                      const raw = Number(e.target.value);
+                      setEstimatedBlocks(
+                        Number.isFinite(raw) ? Math.max(1, Math.min(12, Math.floor(raw))) : 1
+                      );
+                    }}
                     className="fx-neu-inset rounded-xl px-3 py-2 text-sm text-[#1F1A1E] dark:text-[#F5EFF3] outline-none font-mono"
                   />
                 </div>

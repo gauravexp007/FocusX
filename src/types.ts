@@ -164,6 +164,7 @@ export interface BookContentPage {
 
 export type NoteField = 'STEM' | 'Medicine & Bio' | 'Computer Science' | 'Humanities' | 'Economics';
 export type NoteFormat = 'Cornell Format' | 'Quick Ref' | 'Mind Map' | 'Lecture Synthesis';
+export type NoteVisibility = 'public' | 'private';
 
 export interface StudyNote {
   id: string;
@@ -184,6 +185,16 @@ export interface StudyNote {
   updatedAt: string;
   previewVariant: 'chem' | 'algo' | 'bio' | 'econ' | 'neuro' | 'calc';
   content: string;
+  visibility?: NoteVisibility;
+  allowDownload?: boolean;
+  ownerId?: string;
+  sourceUploadId?: string;
+  fileName?: string;
+  downloadURL?: string;
+  previewThumb?: string;
+  hasBlob?: boolean;
+  sizeBytes?: number;
+  mimeType?: string;
 }
 
 export interface FocusSessionLog {
@@ -192,6 +203,7 @@ export interface FocusSessionLog {
   durationMinutes: number;
   completedAt: string;
   dayShort: string;
+  isoDate?: string;
   taskTitle?: string;
 }
 

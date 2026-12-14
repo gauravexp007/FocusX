@@ -40,9 +40,9 @@ export function lenisScrollTo(
     activeLenis.resize();
     activeLenis.scrollTo(target, {
       immediate: options?.immediate ?? false,
-      duration: options?.duration ?? 1.05,
+      duration: options?.duration ?? 0.55,
       offset: options?.offset ?? 0,
-      easing: (t: number) => 1 - Math.pow(1 - t, 4),
+      easing: (t: number) => 1 - Math.pow(1 - t, 3),
     });
   } else if (typeof target === 'number') {
     window.scrollTo({ top: target, behavior: options?.immediate ? 'auto' : 'smooth' });
@@ -50,8 +50,8 @@ export function lenisScrollTo(
 }
 
 /**
- * Mounts Darkroom Engineering's Lenis ultra-fluid inertial smooth-scroll engine globally,
- * tuned with low-lerp continuous momentum, smooth nested scroller adoption,
+ * Mounts Darkroom Engineering's Lenis fluid inertial smooth-scroll engine globally,
+ * tuned for fast, crisp scrolling with smooth nested scroller adoption,
  * ResizeObserver height tracking on root + body, and frame-for-frame GSAP ScrollTrigger sync.
  */
 export function useLenisSmoothScroll(routeKey?: string) {
@@ -61,15 +61,15 @@ export function useLenisSmoothScroll(routeKey?: string) {
     }
 
     const lenis = new Lenis({
-      lerp: 0.055,
+      lerp: 0.16,
       orientation: 'vertical',
       gestureOrientation: 'vertical',
       smoothWheel: true,
-      wheelMultiplier: 0.9,
+      wheelMultiplier: 1.7,
       syncTouch: true,
-      syncTouchLerp: 0.06,
-      touchMultiplier: 1.35,
-      touchInertiaExponent: 1.85,
+      syncTouchLerp: 0.16,
+      touchMultiplier: 2.1,
+      touchInertiaExponent: 1.4,
       infinite: false,
       anchors: true,
       autoResize: true,

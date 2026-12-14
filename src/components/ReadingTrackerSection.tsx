@@ -11,10 +11,18 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
-import { BookHighlight, BookItem, BookShelf, RibbonColorId, UserPreferences } from '../types';
+import {
+  BookHighlight,
+  BookItem,
+  BookShelf,
+  FocusSessionLog,
+  RibbonColorId,
+  UserPreferences,
+} from '../types';
 import { BookOpenRequest, InteractiveBookCover } from './InteractiveBookCover';
 import { BookReaderModal } from './BookReaderModal';
 import {
@@ -32,23 +40,31 @@ import {
   prefersReducedMotion,
 } from '../utils/gsapMotion';
 import { parseUploadedBookFile, saveUploadedBookData } from '../utils/bookStorage';
+import { formatStorageBytes, MAX_SINGLE_UPLOAD_BYTES } from '../utils/documentBlobStore';
 
 interface ReadingTrackerSectionProps {
   books: BookItem[];
   highlights: BookHighlight[];
+  focusLogs: FocusSessionLog[];
   preferences: UserPreferences;
   globalSearch: string;
   streakDays: number;
   onLogPages: (bookId: string, delta: number) => void;
   onChangeShelf: (bookId: string, shelf: BookShelf) => void;
   onAddBook: (book: BookItem) => void;
+  onDeleteBook?: (bookId: string) => void;
   onSyncBookState: (
     bookId: string,
     patch: { currentPage: number; bookmarkedPages: number[]; ribbonColor?: RibbonColorId }
   ) => void;
   onAddHighlight: (hl: Omit<BookHighlight, 'id'>) => void;
+  onDeleteHighlight?: (highlightId: string) => void;
   onStartReadingSession: (bookTitle: string) => void;
-  onFileUploaded?: (file: File, bookId: string) => void;
+  onFileUploaded?: (
+    file: File,
+    bookId: string,
+    options?: { title?: string; subtitle?: string; subject?: string; pages?: number }
+  ) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -161,14 +177,17 @@ const BookDonut: React.FC<{ book: BookItem }> = ({ book }) => {
 export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
   books,
   highlights,
+  focusLogs,
   preferences,
   globalSearch,
   streakDays,
   onLogPages,
   onChangeShelf,
   onAddBook,
+  onDeleteBook,
   onSyncBookState,
   onAddHighlight,
+  onDeleteHighlight,
   onStartReadingSession,
   onFileUploaded,
   onNotify,
@@ -210,9 +229,15 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
   const [newShelf, setNewShelf] = useState<BookShelf>('reading');
 
   // Highlight form state
-  const [hlBook, setHlBook] = useState(books[0]?.title || 'Thinking, Fast and Slow');
-  const [hlPage, setHlPage] = useState(120);
+  const [hlBook, setHlBook] = useState(books[0]?.title || '');
+  const [hlPage, setHlPage] = useState(1);
   const [hlQuote, setHlQuote] = useState('');
+
+  useEffect(() => {
+    if (!hlBook && books.length > 0) {
+      setHlBook(books[0].title);
+    }
+  }, [books, hlBook]);
 
   // Close popovers on outside click / Escape
   useEffect(() => {
@@ -312,7 +337,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
     return () => ctx.revert();
   }, [activeShelf, categoryFilter, sourceFilter, searchAllShelves, effectiveSearch, filteredBooks.length]);
 
-  const finishedCount = books.filter((b) => b.shelf === 'finished').length + 16;
+  const finishedCount = books.filter((b) => b.shelf === 'finished').length;
 
   const processBookFile = useCallback(
     async (file: File) => {
@@ -320,6 +345,12 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
       const ext = file.name.split('.').pop()?.toLowerCase() || '';
       if (!['pdf', 'txt', 'md', 'markdown', 'html', 'htm'].includes(ext)) {
         setUploadError('Please upload a PDF, TXT, Markdown (.md), or HTML book file.');
+        return;
+      }
+      if (file.size > MAX_SINGLE_UPLOAD_BYTES) {
+        const msg = `File is too large (${formatStorageBytes(file.size)}). Maximum allowed file size is ${formatStorageBytes(MAX_SINGLE_UPLOAD_BYTES)}.`;
+        setUploadError(msg);
+        onNotify(msg);
         return;
       }
 
@@ -367,7 +398,12 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
         };
 
         onAddBook(newBook);
-        onFileUploaded?.(file, bookId);
+        onFileUploaded?.(file, bookId, {
+          title: newBook.title,
+          subtitle: `By ${newBook.author} · ${newBook.totalPages} pages`,
+          subject: newBook.category,
+          pages: newBook.totalPages,
+        });
         setActiveShelf('reading');
         setUploadOpen(false);
         setShowAddBookModal(false);
@@ -429,15 +465,16 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
       'atomic',
       'design',
     ];
+    const safeTotal = Math.max(1, Number.isFinite(newPages) ? Math.floor(newPages) : 1);
     const newBook: BookItem = {
       id: `book-${Date.now()}`,
       title: newTitle.trim(),
       author: newAuthor.trim() || 'Academic Press',
       category: newCategory.trim() || 'General',
       shelf: newShelf,
-      currentPage: newShelf === 'finished' ? newPages : 1,
-      totalPages: Math.max(20, newPages),
-      activeChapterPages: 30,
+      currentPage: newShelf === 'finished' ? safeTotal : 0,
+      totalPages: safeTotal,
+      activeChapterPages: Math.min(30, safeTotal),
       coverVariant: variants[books.length % variants.length],
       lastRead: 'Just added',
       sourceType: 'builtin',
@@ -453,9 +490,11 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
   const handleCreateHighlight = (e: React.FormEvent) => {
     e.preventDefault();
     if (!hlQuote.trim()) return;
+    const validSelectedBook = books.some((b) => b.title === hlBook) ? hlBook : books[0]?.title || '';
+    const safePage = Math.max(1, Number.isFinite(hlPage) ? Math.floor(hlPage) : 1);
     onAddHighlight({
-      bookTitle: hlBook,
-      page: hlPage,
+      bookTitle: validSelectedBook || hlBook.trim() || 'General Reading',
+      page: safePage,
       quote: hlQuote.trim(),
       createdAt: 'Just now',
     });
@@ -463,12 +502,61 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
     setShowAddHighlight(false);
   };
 
-  const calendarDays = [
-    { d: 10, level: 0 }, { d: 11, level: 0 }, { d: 12, level: 1 }, { d: 13, level: 2 },
-    { d: 14, level: 3 }, { d: 15, level: 2 }, { d: 16, level: 1 }, { d: 17, level: 2 },
-    { d: 18, level: 3 }, { d: 19, level: 3 }, { d: 20, level: 2 }, { d: 21, level: 3 },
-    { d: 22, level: 2 }, { d: 23, level: 3, today: true },
-  ];
+  const { calendarDays, currentMonthLabel } = useMemo(() => {
+    const minutesByDate = new Map<string, number>();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const toKey = (dt: Date) => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+
+    focusLogs.forEach((log) => {
+      let key = log.isoDate;
+      if (!key) {
+        const match = /^f-(\d{13})/.exec(log.id);
+        if (match) {
+          const dt = new Date(Number(match[1]));
+          if (!Number.isNaN(dt.getTime())) key = toKey(dt);
+        }
+      }
+      if (key) {
+        minutesByDate.set(key, (minutesByDate.get(key) || 0) + log.durationMinutes);
+      }
+    });
+
+    const today = new Date();
+    const todayKey = toKey(today);
+    // Align a clean 2-week (14-day) Monday-to-Sunday grid containing today
+    const mondayOffset = (today.getDay() + 6) % 7;
+    const startOfCurrentWeek = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - mondayOffset
+    );
+    const gridStart = new Date(
+      startOfCurrentWeek.getFullYear(),
+      startOfCurrentWeek.getMonth(),
+      startOfCurrentWeek.getDate() - 7
+    );
+
+    const days = Array.from({ length: 14 }, (_, idx) => {
+      const dt = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + idx);
+      const key = toKey(dt);
+      const mins = minutesByDate.get(key) || 0;
+      const level = mins >= 90 ? 3 : mins >= 45 ? 2 : mins > 0 ? 1 : 0;
+      return {
+        key,
+        d: dt.getDate(),
+        level,
+        today: key === todayKey,
+      };
+    });
+
+    const label = today.toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
+    return { calendarDays: days, currentMonthLabel: label };
+  }, [focusLogs]);
+
+  const activeEveningBook = useMemo(
+    () => books.find((b) => b.shelf === 'reading') || books[0] || null,
+    [books]
+  );
 
   return (
     <motion.div
@@ -975,17 +1063,33 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                         </motion.button>
                       </div>
 
-                      <select
-                        value={book.shelf}
-                        onChange={(e) => onChangeShelf(book.id, e.target.value as BookShelf)}
-                        aria-label="Move book to shelf"
-                        className="bg-transparent border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2 py-1 text-xs text-[#574146] dark:text-[#C4B7C1] outline-none cursor-pointer"
-                      >
-                        <option value="reading" className="bg-white dark:bg-[#1B1722]">Reading</option>
-                        <option value="want" className="bg-white dark:bg-[#1B1722]">Want</option>
-                        <option value="finished" className="bg-white dark:bg-[#1B1722]">Finished</option>
-                        <option value="textbook" className="bg-white dark:bg-[#1B1722]">Textbook</option>
-                      </select>
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          value={book.shelf}
+                          onChange={(e) => onChangeShelf(book.id, e.target.value as BookShelf)}
+                          aria-label="Move book to shelf"
+                          className="bg-transparent border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2 py-1 text-xs text-[#574146] dark:text-[#C4B7C1] outline-none cursor-pointer"
+                        >
+                          <option value="reading" className="bg-white dark:bg-[#1B1722]">Reading</option>
+                          <option value="want" className="bg-white dark:bg-[#1B1722]">Want</option>
+                          <option value="finished" className="bg-white dark:bg-[#1B1722]">Finished</option>
+                          <option value="textbook" className="bg-white dark:bg-[#1B1722]">Textbook</option>
+                        </select>
+                        {onDeleteBook && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (readerSession?.bookId === book.id) setReaderSession(null);
+                              onDeleteBook(book.id);
+                            }}
+                            aria-label={`Delete ${book.title}`}
+                            title="Delete book"
+                            className="p-1.5 rounded-lg text-[#8A7177] hover:text-[#DC2626] dark:hover:text-[#FCA5A5] hover:bg-[#FEE2E2]/60 dark:hover:bg-[#3A1C24] transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -1006,7 +1110,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                 {streakDays}d
               </span>
             </div>
-            <div className="text-xs text-[#8A7177] dark:text-[#9D8F99]">Nov 2026</div>
+            <div className="text-xs text-[#8A7177] dark:text-[#9D8F99]">{currentMonthLabel}</div>
             <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-mono tabular-nums">
               {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
                 <span key={`${d}-${i}`} className="text-[#8A7177] font-semibold pb-1">
@@ -1015,7 +1119,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
               ))}
               {calendarDays.map((item) => (
                 <motion.span
-                  key={item.d}
+                  key={item.key}
                   whileHover={{ scale: 1.12 }}
                   transition={FLOW_SPRING}
                   className={`py-1.5 rounded-lg font-semibold ${
@@ -1061,17 +1165,27 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
                   className="bg-[#FCF1F6] dark:bg-[#231E2B] rounded-xl p-3 flex flex-col gap-2.5"
                 >
                   <div className="flex gap-2">
-                    <select
-                      value={hlBook}
-                      onChange={(e) => setHlBook(e.target.value)}
-                      className="flex-1 bg-white dark:bg-[#1B1722] border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2 py-1.5 text-xs outline-none"
-                    >
-                      {books.map((b) => (
-                        <option key={b.id} value={b.title}>
-                          {b.title}
-                        </option>
-                      ))}
-                    </select>
+                    {books.length > 0 ? (
+                      <select
+                        value={hlBook}
+                        onChange={(e) => setHlBook(e.target.value)}
+                        className="flex-1 bg-white dark:bg-[#1B1722] border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2 py-1.5 text-xs outline-none"
+                      >
+                        {books.map((b) => (
+                          <option key={b.id} value={b.title}>
+                            {b.title}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={hlBook}
+                        onChange={(e) => setHlBook(e.target.value)}
+                        placeholder="Book title"
+                        className="flex-1 bg-white dark:bg-[#1B1722] border border-[#EAE0E5] dark:border-[#342D3E] rounded-lg px-2 py-1.5 text-xs outline-none"
+                      />
+                    )}
                     <input
                       type="number"
                       min={1}
@@ -1100,19 +1214,38 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
             </AnimatePresence>
 
             <div className="flex flex-col gap-2.5">
-              {highlights.map((hl) => (
-                <div
-                  key={hl.id}
-                  className="p-3 rounded-xl bg-[#FCF1F6] dark:bg-[#231E2B] flex flex-col gap-1"
-                >
-                  <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] font-medium truncate">
-                    {hl.bookTitle} · p.{hl.page}
-                  </div>
-                  <p className="text-xs text-[#1F1A1E] dark:text-[#F5EFF3] italic leading-relaxed line-clamp-2">
-                    “{hl.quote}”
-                  </p>
+              {highlights.length === 0 ? (
+                <div className="p-4 rounded-xl bg-[#FCF1F6] dark:bg-[#231E2B] text-center text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                  No saved highlights yet. Add a favorite quote to keep it here.
                 </div>
-              ))}
+              ) : (
+                highlights.map((hl) => (
+                  <div
+                    key={hl.id}
+                    className="p-3 rounded-xl bg-[#FCF1F6] dark:bg-[#231E2B] flex flex-col gap-1 group"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] font-medium truncate">
+                        {hl.bookTitle} · p.{hl.page}
+                      </div>
+                      {onDeleteHighlight && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteHighlight(hl.id)}
+                          aria-label="Delete highlight"
+                          title="Delete highlight"
+                          className="p-1 rounded-md text-[#8A7177] hover:text-[#DC2626] dark:hover:text-[#FCA5A5] opacity-70 group-hover:opacity-100 transition-opacity cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#1F1A1E] dark:text-[#F5EFF3] italic leading-relaxed line-clamp-2">
+                      “{hl.quote}”
+                    </p>
+                  </div>
+                ))
+              )}
             </div>
           </section>
 
@@ -1125,7 +1258,9 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
               <span className="font-mono text-[11px] text-[#8A7177] dark:text-[#9D8F99]">20:00</span>
             </div>
             <p className="text-xs text-[#574146] dark:text-[#B5A8B2] truncate">
-              {books[1]?.title || 'Designing Data-Intensive Applications'} · Ch. 4
+              {activeEveningBook
+                ? `${activeEveningBook.title} · p.${activeEveningBook.currentPage}`
+                : 'Start a focused reading session'}
             </p>
             <div className="flex items-center gap-2 fx-neu-inset px-3 py-2 rounded-xl text-xs text-[#1F1A1E] dark:text-[#F5EFF3]">
               <Headphones className="w-4 h-4 text-[#006948] dark:text-[#6EE7B7]" />
@@ -1133,7 +1268,7 @@ export const ReadingTrackerSection: React.FC<ReadingTrackerSectionProps> = ({
             </div>
             <GsapMagneticButton
               type="button"
-              onClick={() => onStartReadingSession(books[1]?.title || 'Evening Reading')}
+              onClick={() => onStartReadingSession(activeEveningBook?.title || 'Reading Session')}
               className="w-full py-2.5 rounded-xl bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:text-[#1A0814] text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />

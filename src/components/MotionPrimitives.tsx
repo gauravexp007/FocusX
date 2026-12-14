@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, Variants } from 'motion/react';
 
 export const FLOW_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -192,24 +193,25 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  return (
+  const modalContent = (
     <AnimatePresence>
       {open && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.24, ease: FLOW_EASE }}
+          transition={{ duration: 0.22, ease: FLOW_EASE }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm overflow-y-auto overscroll-contain flex items-center justify-center p-3 sm:p-5"
+          data-lenis-prevent
+          className="fixed inset-0 z-[90] bg-black/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5 overflow-y-auto overscroll-contain"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={SOFT_SPRING}
             onClick={(e) => e.stopPropagation()}
-            className={`my-auto bg-white dark:bg-[#1C1823] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl ${maxWidthClass} w-full max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden`}
+            className={`bg-white dark:bg-[#1C1823] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl ${maxWidthClass} w-full max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden`}
           >
             {children}
           </motion.div>
@@ -217,6 +219,9 @@ export const AnimatedModal: React.FC<AnimatedModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(modalContent, document.body);
 };
 
 /**

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import lottie, { AnimationItem } from 'lottie-web';
 import {
@@ -14,7 +15,7 @@ import {
   User as UserIcon,
   X,
 } from 'lucide-react';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore/lite';
 import { db } from '../firebase';
 import { SectionId } from '../types';
 import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
@@ -460,7 +461,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const activeSlide = SHOWCASE_SLIDES[activeSlideIdx];
 
-  return (
+  const authModal = (
     <AnimatePresence>
       {open && (
         <motion.div
@@ -468,20 +469,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.28, ease: SMOOTH_EASE_IN_OUT }}
+          transition={{ duration: 0.24, ease: SMOOTH_EASE_IN_OUT }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-white/86 backdrop-blur-[12px] overflow-y-auto"
+          data-lenis-prevent
+          className="fixed inset-0 z-[94] flex items-center justify-center p-3 sm:p-5 bg-white/86 backdrop-blur-[12px] overflow-y-auto overscroll-contain"
           role="dialog"
           aria-modal="true"
           aria-labelledby="focusx-auth-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 14, scale: 0.97 }}
-            transition={{ duration: 0.4, ease: BUILDUP_EASE }}
+            exit={{ opacity: 0, y: 12, scale: 0.97 }}
+            transition={{ duration: 0.32, ease: BUILDUP_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[1060px] rounded-[32px] overflow-hidden bg-white border border-black/[0.07] shadow-[0_32px_90px_-24px_rgba(30,24,54,0.20),0_10px_28px_-10px_rgba(30,24,54,0.08)] grid grid-cols-1 lg:grid-cols-12 my-auto text-[#141218]"
+            className="relative w-full max-w-[920px] max-h-[88dvh] rounded-[28px] overflow-y-auto overflow-x-hidden bg-white border border-black/[0.07] shadow-[0_32px_90px_-24px_rgba(30,24,54,0.20),0_10px_28px_-10px_rgba(30,24,54,0.08)] grid grid-cols-1 lg:grid-cols-12 text-[#141218]"
           >
             {/* FULL-MODAL CONTINUOUSLY MOVING THEME-SYNCED COLOR SHADE BACKGROUND (PURE WHITE THEME) */}
             <div aria-hidden="true" className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
@@ -1118,4 +1120,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(authModal, document.body);
 };

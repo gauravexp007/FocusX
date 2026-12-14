@@ -16,9 +16,11 @@ import {
   GraduationCap,
   Grid3X3,
   Loader2,
+  Lock,
   LogIn,
   LogOut,
   MapPin,
+  MessageCircle,
   Moon,
   Pencil,
   PenTool,
@@ -26,6 +28,8 @@ import {
   RotateCcw,
   Save,
   Search,
+  ShieldBan,
+  ShieldCheck,
   Sparkles,
   Sun,
   Target,
@@ -34,7 +38,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { HandwritingArtifact, StudyNote, UserPreferences } from '../types';
+import { HandwritingArtifact, NoteVisibility, StudyNote, UserPreferences } from '../types';
 import { useFirebaseAuth } from '../contexts/FirebaseAuthContext';
 import {
   checkUsernameAvailability,
@@ -58,10 +62,18 @@ import {
   unfollowUserAccount,
   UserSocialGraph,
 } from '../utils/socialService';
+import {
+  computeUserStorageSummary,
+  formatStorageBytes,
+  validateFileUploadQuota,
+} from '../utils/documentBlobStore';
+import { DMPartner, subscribeToDMThreads } from '../utils/dmService';
 import { ScholarAvatar } from './BookCoverArt';
+import { DirectMessagesModal } from './DirectMessagesModal';
 import { FollowListModal } from './FollowListModal';
+import { StorageQuotaCard } from './StorageQuotaCard';
 import { UploadDetailModal } from './UploadDetailModal';
-import { FLOW_EASE, FLOW_SPRING, flowItem, staggerContainer } from './MotionPrimitives';
+import { AnimatedModal, FLOW_EASE, FLOW_SPRING, flowItem, staggerContainer } from './MotionPrimitives';
 
 interface ProfileSectionProps {
   preferences: UserPreferences;
@@ -77,8 +89,15 @@ interface ProfileSectionProps {
   artifacts?: HandwritingArtifact[];
   initialViewUserId?: string | null;
   onClearInitialViewUser?: () => void;
-  onQuickUploadFile?: (file: File) => Promise<PublicUploadItem | null>;
+  initialOpenEdit?: boolean;
+  onClearInitialOpenEdit?: () => void;
+  onQuickUploadFile?: (
+    file: File,
+    options?: { visibility: NoteVisibility; allowDownload?: boolean }
+  ) => Promise<PublicUploadItem | null>;
   onSaveUploadToMyNotes?: (item: PublicUploadItem) => void;
+  onDeleteUpload?: (uploadId: string) => void | Promise<void>;
+  onUpdateUpload?: (updated: PublicUploadItem) => void;
   onResetAllData: () => void;
   onNotify: (msg: string) => void;
   firebaseUser?: {
@@ -91,6 +110,8 @@ interface ProfileSectionProps {
   onOpenAuthModal?: (mode?: 'login' | 'signup') => void;
   onSignOut?: () => void;
   onResendVerification?: () => void;
+  approvedUploadIds?: Set<string>;
+  onGoBack?: () => void;
 }
 
 const NEU_INPUT_CLASS =
@@ -138,13 +159,19 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   artifacts = [],
   initialViewUserId,
   onClearInitialViewUser,
+  initialOpenEdit,
+  onClearInitialOpenEdit,
   onQuickUploadFile,
   onSaveUploadToMyNotes,
+  onDeleteUpload,
+  onUpdateUpload,
   onResetAllData,
   onNotify,
   firebaseUser,
   onOpenAuthModal,
   onSignOut,
+  approvedUploadIds,
+  onGoBack,
 }) => {
   const { user: authUser } = useFirebaseAuth();
 
@@ -164,6 +191,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const quickUploadInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadingQuickFile, setUploadingQuickFile] = useState(false);
+  const [pendingQuickFile, setPendingQuickFile] = useState<File | null>(null);
+  const [quickVisibility, setQuickVisibility] = useState<NoteVisibility>('public');
+  const [quickAllowDownload, setQuickAllowDownload] = useState<boolean>(true);
 
   // Viewed profile (null = own profile; non-null = viewing another scholar's profile)
   const [viewedProfile, setViewedProfile] = useState<PublicUserProfile | null>(null);
@@ -187,6 +217,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   const [followBusyUid, setFollowBusyUid] = useState<string | null>(null);
   const [followModalOpen, setFollowModalOpen] = useState(false);
   const [followModalTab, setFollowModalTab] = useState<'followers' | 'following'>('followers');
+  const [dmModalOpen, setDmModalOpen] = useState(false);
+  const [dmInitialPartner, setDmInitialPartner] = useState<DMPartner | null>(null);
+  const [unreadDMCount, setUnreadDMCount] = useState(0);
 
   // Edit Profile form validation state
   const [usernameStatus, setUsernameStatus] = useState<UsernameAvailability>('idle');
@@ -217,6 +250,31 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
   useEffect(() => {
     void refreshMySocialData();
   }, [refreshMySocialData]);
+
+  // Live unread direct message count badge for Messages button
+  useEffect(() => {
+    if (!myUid) {
+      setUnreadDMCount(0);
+      return;
+    }
+    const unsub = subscribeToDMThreads(myUid, (threads) => {
+      setUnreadDMCount(threads.reduce((sum, t) => sum + (t.unreadCount || 0), 0));
+    });
+    return () => unsub();
+  }, [myUid]);
+
+  const handleOpenDM = useCallback(
+    (partner: DMPartner | null = null) => {
+      if (!authUser) {
+        onNotify('Please sign in to send direct messages.');
+        onOpenAuthModal?.('login');
+        return;
+      }
+      setDmInitialPartner(partner);
+      setDmModalOpen(true);
+    },
+    [authUser, onNotify, onOpenAuthModal]
+  );
 
   // Open another user's profile directly on Profile > Uploads
   const handleOpenUserProfileByUid = useCallback(
@@ -251,6 +309,14 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     void handleOpenUserProfileByUid(initialViewUserId);
     onClearInitialViewUser?.();
   }, [initialViewUserId, handleOpenUserProfileByUid, onClearInitialViewUser]);
+
+  // Respond to direct "Edit Profile" navigation from the Main Page
+  useEffect(() => {
+    if (!initialOpenEdit || !myUid) return;
+    setViewedProfile(null);
+    setViewMode('edit');
+    onClearInitialOpenEdit?.();
+  }, [initialOpenEdit, myUid, onClearInitialOpenEdit]);
 
   // Load viewed user's social graph & uploads
   useEffect(() => {
@@ -411,17 +477,33 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     [authUser, myFollowingIds, onNotify, onOpenAuthModal, preferences, viewedProfile]
   );
 
-  const handleQuickFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleQuickFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-    if (!onQuickUploadFile) return;
+    if (!file || !onQuickUploadFile) return;
+    const quotaCheck = validateFileUploadQuota(file, myStorageSummary.usedBytes);
+    if (!quotaCheck.ok) {
+      onNotify(quotaCheck.message || 'This file exceeds your upload or storage limit.');
+      return;
+    }
+    setPendingQuickFile(file);
+    setQuickVisibility('public');
+    setQuickAllowDownload(true);
+  };
+
+  const handleConfirmQuickUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingQuickFile || !onQuickUploadFile) return;
 
     setUploadingQuickFile(true);
     try {
-      const published = await onQuickUploadFile(file);
+      const published = await onQuickUploadFile(pendingQuickFile, {
+        visibility: quickVisibility,
+        allowDownload: quickAllowDownload,
+      });
       if (published) {
         setMyCloudUploads((prev) => [published, ...prev.filter((x) => x.id !== published.id)]);
+        setPendingQuickFile(null);
       }
     } finally {
       setUploadingQuickFile(false);
@@ -430,9 +512,16 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
 
   const handleDeleteMyUpload = async (uploadId: string) => {
     if (!authUser) return;
+    if (onDeleteUpload) {
+      await onDeleteUpload(uploadId);
+      setMyCloudUploads((prev) => prev.filter((item) => item.id !== uploadId));
+      setActiveUploadDetail((curr) => (curr?.id === uploadId ? null : curr));
+      return;
+    }
     const ok = await deletePublicUpload(authUser, uploadId);
     if (ok) {
       setMyCloudUploads((prev) => prev.filter((item) => item.id !== uploadId));
+      setActiveUploadDetail((curr) => (curr?.id === uploadId ? null : curr));
       onNotify('Removed upload from your Profile > Uploads.');
     }
   };
@@ -528,6 +617,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           content: n.content,
           downloadURL: '',
           isPublic: true,
+          visibility: n.visibility || 'public',
+          requiresCode: n.visibility === 'private',
+          allowDownload: n.allowDownload !== false,
           createdAtMs: Date.now(),
         });
       }
@@ -552,6 +644,9 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
           content: art.text,
           downloadURL: '',
           isPublic: true,
+          visibility: 'public',
+          requiresCode: false,
+          allowDownload: true,
           createdAtMs: Date.now() - 1000,
         });
       }
@@ -568,6 +663,11 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
     preferences.studentName,
     preferences.username,
   ]);
+
+  const myStorageSummary = useMemo(
+    () => computeUserStorageSummary(ownCombinedUploads, notes, myUid),
+    [myUid, notes, ownCombinedUploads]
+  );
 
   const activeUploads = isViewingOther ? viewedUploads : ownCombinedUploads;
 
@@ -661,10 +761,42 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
       animate="show"
       className="flex flex-col gap-6 max-w-4xl mx-auto"
     >
-      {/* Unified Search Bar: Users (@username) + Uploaded Files, Documents & Notes */}
+      {/* Unified Search Bar: Back + Users (@username) + Uploaded Files, Documents & Notes */}
       <motion.div variants={flowItem} ref={searchBoxRef} className="relative z-30">
         <div className="fx-card rounded-2xl p-2.5 flex items-center gap-2.5">
-          <div className="relative flex-1">
+          {(searchFocused || viewMode === 'edit' || isViewingOther || onGoBack) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (searchFocused) {
+                  setSearchFocused(false);
+                  setSearchQuery('');
+                } else if (viewMode === 'edit') {
+                  setViewMode('profile');
+                } else if (isViewingOther) {
+                  setViewedProfile(null);
+                  setViewMode('profile');
+                } else {
+                  onGoBack?.();
+                }
+              }}
+              aria-label="Go back"
+              className="fx-neu-raised inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>
+                {searchFocused
+                  ? 'Back'
+                  : viewMode === 'edit'
+                    ? 'Back to Profile'
+                    : isViewingOther
+                      ? 'Back'
+                      : 'Back'}
+              </span>
+            </button>
+          )}
+
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-[#8A7177] dark:text-[#9D8F99] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
@@ -697,9 +829,8 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                 setViewedProfile(null);
                 setViewMode('profile');
               }}
-              className="fx-neu-raised inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer whitespace-nowrap shrink-0"
+              className="fx-neu-raised hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
               My Profile
             </button>
           )}
@@ -737,9 +868,22 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                     </button>
                   ))}
                 </div>
-                {searching && (
-                  <Loader2 className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B] animate-spin shrink-0" />
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {searching && (
+                    <Loader2 className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B] animate-spin shrink-0" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchFocused(false);
+                      setSearchQuery('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#6D5B63] hover:text-[#1F1A1E] hover:bg-black/[0.04] dark:text-[#9D8F99] dark:hover:text-[#F5EFF3] dark:hover:bg-white/[0.06] cursor-pointer whitespace-nowrap transition-colors"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    Back
+                  </button>
+                </div>
               </div>
 
               {/* Section 1: Matching Users */}
@@ -844,6 +988,14 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                     uploadResults.slice(0, searchFilter === 'uploads' ? 14 : 6).map((item) => {
                       const meta = getUploadKindMeta(item.kind);
                       const KindIcon = meta.Icon;
+                      const isLockedPrivate =
+                        item.requiresCode &&
+                        item.ownerId !== myUid &&
+                        !approvedUploadIds?.has(item.id);
+                      const isApprovedPrivate =
+                        item.requiresCode &&
+                        item.ownerId !== myUid &&
+                        Boolean(approvedUploadIds?.has(item.id));
                       return (
                         <div
                           key={item.id}
@@ -858,8 +1010,21 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                               <KindIcon className={`w-4 h-4 ${meta.color}`} />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
-                                {item.title}
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                                  {item.title}
+                                </span>
+                                {isApprovedPrivate ? (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#006948] dark:text-[#58CD9B] shrink-0">
+                                    <CheckCircle2 className="w-2.5 h-2.5" />
+                                    Approved
+                                  </span>
+                                ) : item.requiresCode ? (
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#A3265B] dark:text-[#FFB1C6] shrink-0">
+                                    <Lock className="w-2.5 h-2.5" />
+                                    Private
+                                  </span>
+                                ) : null}
                               </div>
                               <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
                                 {meta.label}
@@ -882,7 +1047,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                             </div>
                           </div>
                           <span className="text-[11px] font-semibold text-[#006948] dark:text-[#58CD9B] shrink-0 pt-1">
-                            Open
+                            {isLockedPrivate ? 'Unlock' : 'Open'}
                           </span>
                         </div>
                       );
@@ -951,38 +1116,74 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 shrink-0">
                         {isViewingOther ? (
-                          <motion.button
-                            type="button"
-                            whileHover={{ y: -1 }}
-                            whileTap={{ scale: 0.96 }}
-                            disabled={followBusyUid === viewedProfile!.uid}
-                            onClick={() =>
-                              void handleToggleFollow({
-                                uid: viewedProfile!.uid,
-                                username: viewedProfile!.username,
-                                displayName: viewedProfile!.displayName,
-                                photoURL: viewedProfile!.photoURL,
-                              })
-                            }
-                            className={`inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-60 ${
-                              isFollowingViewed
-                                ? 'fx-neu-raised text-[#1F1A1E] dark:text-[#F5EFF3]'
-                                : 'bg-[#006948] hover:bg-[#00553A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116] shadow-sm'
-                            }`}
-                          >
-                            {followBusyUid === viewedProfile!.uid ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : isFollowingViewed ? (
-                              <UserCheck className="w-3.5 h-3.5" />
-                            ) : (
-                              <UserPlus className="w-3.5 h-3.5" />
-                            )}
-                            {isFollowingViewed ? 'Following' : 'Follow'}
-                          </motion.button>
+                          <>
+                            <motion.button
+                              type="button"
+                              whileHover={{ y: -1 }}
+                              whileTap={{ scale: 0.96 }}
+                              disabled={followBusyUid === viewedProfile!.uid}
+                              onClick={() =>
+                                void handleToggleFollow({
+                                  uid: viewedProfile!.uid,
+                                  username: viewedProfile!.username,
+                                  displayName: viewedProfile!.displayName,
+                                  photoURL: viewedProfile!.photoURL,
+                                })
+                              }
+                              className={`inline-flex items-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors disabled:opacity-60 ${
+                                isFollowingViewed
+                                  ? 'fx-neu-raised text-[#1F1A1E] dark:text-[#F5EFF3]'
+                                  : 'bg-[#006948] hover:bg-[#00553A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116] shadow-sm'
+                              }`}
+                            >
+                              {followBusyUid === viewedProfile!.uid ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : isFollowingViewed ? (
+                                <UserCheck className="w-3.5 h-3.5" />
+                              ) : (
+                                <UserPlus className="w-3.5 h-3.5" />
+                              )}
+                              {isFollowingViewed ? 'Following' : 'Follow'}
+                            </motion.button>
+
+                            <motion.button
+                              type="button"
+                              whileHover={{ y: -1 }}
+                              whileTap={{ scale: 0.96 }}
+                              onClick={() =>
+                                handleOpenDM({
+                                  uid: viewedProfile!.uid,
+                                  username: viewedProfile!.username,
+                                  displayName: viewedProfile!.displayName,
+                                  photoURL: viewedProfile!.photoURL,
+                                })
+                              }
+                              className="fx-neu-raised inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] hover:text-[#006948] dark:hover:text-[#58CD9B] cursor-pointer whitespace-nowrap transition-colors"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B]" />
+                              Message
+                            </motion.button>
+                          </>
                         ) : (
                           <>
+                            <motion.button
+                              type="button"
+                              whileHover={{ y: -1 }}
+                              whileTap={{ scale: 0.96 }}
+                              onClick={() => handleOpenDM(null)}
+                              className="fx-neu-raised relative inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer whitespace-nowrap"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B]" />
+                              Messages
+                              {unreadDMCount > 0 && (
+                                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#E11D6C] text-white text-[10px] font-bold tabular-nums">
+                                  {unreadDMCount > 9 ? '9+' : unreadDMCount}
+                                </span>
+                              )}
+                            </motion.button>
+
                             <motion.button
                               type="button"
                               whileHover={{ y: -1 }}
@@ -993,6 +1194,19 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                               <Pencil className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B]" />
                               Edit Profile
                             </motion.button>
+
+                            {firebaseUser && onSignOut && (
+                              <motion.button
+                                type="button"
+                                whileHover={{ y: -1 }}
+                                whileTap={{ scale: 0.96 }}
+                                onClick={onSignOut}
+                                className="fx-neu-raised inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#A3265B] dark:text-[#FFB1C6] hover:text-[#E11D6C] dark:hover:text-[#FF7AA9] cursor-pointer whitespace-nowrap"
+                              >
+                                <LogOut className="w-3.5 h-3.5" />
+                                Sign Out
+                              </motion.button>
+                            )}
 
                             <motion.button
                               type="button"
@@ -1132,6 +1346,11 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Graphical Cloud Database Storage Usage & Available Space */}
+                {!isViewingOther && firebaseUser && (
+                  <StorageQuotaCard summary={myStorageSummary} />
+                )}
               </section>
 
               {/* Profile > Uploads & Highlights Tabs */}
@@ -1245,10 +1464,16 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                           </p>
                         </div>
                       ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                           {filteredProfileUploads.map((item) => {
                             const meta = getUploadKindMeta(item.kind);
                             const KindIcon = meta.Icon;
+                            const isApprovedForMe =
+                              item.requiresCode &&
+                              isViewingOther &&
+                              Boolean(approvedUploadIds?.has(item.id));
+                            const isLockedForMe =
+                              item.requiresCode && isViewingOther && !isApprovedForMe;
                             return (
                               <motion.button
                                 key={item.id}
@@ -1256,29 +1481,53 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                                 whileHover={{ y: -2 }}
                                 transition={FLOW_SPRING}
                                 onClick={() => setActiveUploadDetail(item)}
-                                className="fx-neu-inset rounded-2xl p-4 flex flex-col justify-between gap-3 min-h-[152px] text-left cursor-pointer group"
+                                className="fx-neu-inset rounded-xl p-3 flex flex-col justify-between gap-2 min-h-[116px] text-left cursor-pointer group"
                               >
                                 <div className="w-full">
-                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <div className="flex items-center justify-between gap-1.5 text-[10px]">
                                     <span className={`inline-flex items-center gap-1 font-semibold ${meta.color}`}>
-                                      <KindIcon className="w-3.5 h-3.5 shrink-0" />
+                                      <KindIcon className="w-3 h-3 shrink-0" />
                                       {meta.label}
                                     </span>
-                                    <span className="text-[#8A7177] dark:text-[#9D8F99] truncate">
-                                      {item.subject}
-                                    </span>
+                                    {isApprovedForMe ? (
+                                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#006948] dark:text-[#58CD9B] shrink-0">
+                                        <CheckCircle2 className="w-2.5 h-2.5" />
+                                        Approved
+                                      </span>
+                                    ) : item.requiresCode ? (
+                                      <span className="inline-flex items-center gap-0.5 font-semibold text-[#A3265B] dark:text-[#FFB1C6] shrink-0">
+                                        <Lock className="w-2.5 h-2.5" />
+                                        Private
+                                      </span>
+                                    ) : (
+                                      <span className="text-[#8A7177] dark:text-[#9D8F99] truncate">
+                                        {item.subject}
+                                      </span>
+                                    )}
                                   </div>
-                                  <h3 className="font-display text-sm font-bold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#006948] dark:group-hover:text-[#58CD9B] transition-colors mt-1.5 line-clamp-2">
+                                  <h3 className="font-display text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#006948] dark:group-hover:text-[#58CD9B] transition-colors mt-1 line-clamp-1 leading-snug">
                                     {item.title}
                                   </h3>
-                                  {(item.subtitle || item.content || item.fileName) && (
-                                    <p className="text-xs text-[#6D5B63] dark:text-[#9D8F99] mt-1.5 line-clamp-2 leading-relaxed">
-                                      {item.subtitle || item.content || item.fileName}
+                                  {isLockedForMe ? (
+                                    <p className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] mt-0.5 line-clamp-1 leading-snug">
+                                      Private · Request access from owner
                                     </p>
+                                  ) : (
+                                    (item.subtitle || item.content || item.fileName) && (
+                                      <p className="text-[11px] text-[#6D5B63] dark:text-[#9D8F99] mt-0.5 line-clamp-1 leading-snug">
+                                        {item.subtitle || item.content || item.fileName}
+                                      </p>
+                                    )
+                                  )}
+                                  {item.allowDownload === false && (
+                                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-amber-700 dark:text-amber-300 mt-1">
+                                      <ShieldBan className="w-2.5 h-2.5" />
+                                      View Only
+                                    </span>
                                   )}
                                 </div>
 
-                                <div className="w-full flex items-center justify-between gap-2 text-[11px] text-[#8A7177] dark:text-[#9D8F99] pt-2 border-t border-[#DED6E3]/60 dark:border-white/[0.05]">
+                                <div className="w-full flex items-center justify-between gap-2 text-[10px] text-[#8A7177] dark:text-[#9D8F99] pt-1.5 border-t border-[#DED6E3]/60 dark:border-white/[0.05]">
                                   <span className="truncate">
                                     @{item.ownerUsername || activeUsername}
                                   </span>
@@ -1469,7 +1718,7 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
                           const cleaned = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '');
                           onUpdatePreferences({
                             username: cleaned,
-                            handle: cleaned ? `@${cleaned}` : preferences.handle,
+                            handle: cleaned ? `@${cleaned}` : '',
                           });
                         }}
                         placeholder="your_unique_username"
@@ -1833,14 +2082,171 @@ export const ProfileSection: React.FC<ProfileSectionProps> = ({
         onSelectUser={(uid) => void handleOpenUserProfileByUid(uid)}
       />
 
+      {/* Quick Upload Security Mode Modal */}
+      <AnimatedModal
+        open={Boolean(pendingQuickFile)}
+        onClose={() => {
+          if (!uploadingQuickFile) setPendingQuickFile(null);
+        }}
+        maxWidthClass="max-w-md"
+      >
+        {pendingQuickFile && (
+          <form onSubmit={(e) => void handleConfirmQuickUpload(e)} className="p-5 sm:p-6 flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#006948] dark:text-[#58CD9B]">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  Choose Upload Security Mode
+                </span>
+                <h3 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3] mt-0.5 truncate">
+                  {pendingQuickFile.name}
+                </h3>
+                <p className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] mt-0.5 tabular-nums">
+                  {formatFileSize(pendingQuickFile.size)} · Max 10 MB per file ·{' '}
+                  {formatStorageBytes(myStorageSummary.availableBytes)} available
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={uploadingQuickFile}
+                onClick={() => setPendingQuickFile(null)}
+                className="p-1.5 rounded-lg text-[#8A7177] hover:bg-[#F3E7EE] dark:hover:bg-[#2A2432] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setQuickVisibility('public')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  quickVisibility === 'public'
+                    ? 'bg-white dark:bg-[#2A2434] border-[#006948] dark:border-[#58CD9B] shadow-xs'
+                    : 'bg-transparent border-[#EAE0E5] dark:border-[#342D3E] opacity-80 hover:opacity-100'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                  <Globe className="w-3.5 h-3.5 text-[#006948] dark:text-[#58CD9B]" />
+                  Public
+                </div>
+                <p className="text-[11px] text-[#574146] dark:text-[#B5A8B2] mt-1 leading-snug">
+                  Anyone can search, open, and share freely.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setQuickVisibility('private')}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  quickVisibility === 'private'
+                    ? 'bg-white dark:bg-[#2A2434] border-[#A3265B] dark:border-[#F56498] shadow-xs'
+                    : 'bg-transparent border-[#EAE0E5] dark:border-[#342D3E] opacity-80 hover:opacity-100'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                  <Lock className="w-3.5 h-3.5 text-[#A3265B] dark:text-[#FFB1C6]" />
+                  Private
+                </div>
+                <p className="text-[11px] text-[#574146] dark:text-[#B5A8B2] mt-1 leading-snug">
+                  Others must request access; opens once you approve.
+                </p>
+              </button>
+            </div>
+
+            <div className="fx-neu-inset rounded-xl p-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                  Allow other users to download
+                </div>
+                <p className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
+                  {quickAllowDownload
+                    ? 'Viewers can download this file or note.'
+                    : 'View only — downloads disabled for other users.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={quickAllowDownload}
+                onClick={() => setQuickAllowDownload((prev) => !prev)}
+                className={`relative w-11 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                  quickAllowDownload
+                    ? 'bg-[#006948] dark:bg-[#58CD9B]'
+                    : 'bg-[#D6CBD4] dark:bg-[#3A3346]'
+                }`}
+              >
+                <span
+                  className={`block w-4 h-4 rounded-full bg-white shadow-sm transition-transform ${
+                    quickAllowDownload ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={uploadingQuickFile}
+                onClick={() => setPendingQuickFile(null)}
+                className="fx-neu-raised px-4 py-2 rounded-xl text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={uploadingQuickFile}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-[#006948] hover:bg-[#00553A] text-white dark:bg-[#58CD9B] dark:hover:bg-[#6EE7B7] dark:text-[#072116] cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                {uploadingQuickFile ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : quickVisibility === 'private' ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                {uploadingQuickFile
+                  ? 'Uploading...'
+                  : quickVisibility === 'private'
+                  ? 'Upload Private File'
+                  : 'Upload Public File'}
+              </button>
+            </div>
+          </form>
+        )}
+      </AnimatedModal>
+
       {/* Uploaded File / Document / Note Detail Viewer Modal */}
       <UploadDetailModal
         item={activeUploadDetail}
         onClose={() => setActiveUploadDetail(null)}
         currentUserId={myUid}
+        currentUserPrefs={preferences}
+        knownApproved={Boolean(activeUploadDetail && approvedUploadIds?.has(activeUploadDetail.id))}
+        onRequireAuth={() => onOpenAuthModal?.('login')}
+        onNotify={onNotify}
         onViewUploaderProfile={(uid) => void handleOpenUserProfileByUid(uid)}
+        onMessageUploader={(partner) => {
+          setActiveUploadDetail(null);
+          handleOpenDM(partner);
+        }}
         onSaveToMyNotes={onSaveUploadToMyNotes}
+        onUpdateUpload={(updated) => {
+          setActiveUploadDetail(updated);
+          setMyCloudUploads((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+          onUpdateUpload?.(updated);
+        }}
         onDeleteUpload={handleDeleteMyUpload}
+      />
+
+      {/* Direct Messages Inbox & Live Chat Modal */}
+      <DirectMessagesModal
+        open={dmModalOpen}
+        onClose={() => setDmModalOpen(false)}
+        initialPartner={dmInitialPartner}
+        currentUserPrefs={preferences}
+        onViewProfile={(uid) => void handleOpenUserProfileByUid(uid)}
+        onNotify={onNotify}
       />
     </motion.div>
   );

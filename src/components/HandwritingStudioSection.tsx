@@ -60,6 +60,7 @@ interface HandwritingStudioSectionProps {
   artifacts: HandwritingArtifact[];
   onLoadArtifact: (art: HandwritingArtifact) => void;
   onSaveArtifact: (title: string, subject: string) => void;
+  onDeleteArtifact?: (artifactId: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -113,6 +114,7 @@ export const HandwritingStudioSection: React.FC<HandwritingStudioSectionProps> =
   artifacts,
   onLoadArtifact,
   onSaveArtifact,
+  onDeleteArtifact,
   onNotify,
 }) => {
   const [studioMode, setStudioMode] = useState<'type' | 'freestyle'>('type');
@@ -312,6 +314,10 @@ export const HandwritingStudioSection: React.FC<HandwritingStudioSectionProps> =
   };
 
   const handleSaveSheet = () => {
+    if (!text.trim() && freestyleStrokes.length === 0) {
+      onNotify('Write some notes or draw a sketch before saving.');
+      return;
+    }
     const firstLine = parsedLines.find((l) => l.trim().length > 0) || 'Untitled Handwritten Sheet';
     const cleanTitle = firstLine.replace(/^#\s*/, '').slice(0, 48);
     onSaveArtifact(cleanTitle, 'FocusX Studio');
@@ -399,56 +405,73 @@ export const HandwritingStudioSection: React.FC<HandwritingStudioSectionProps> =
         </div>
       </motion.div>
 
-      {/* Saved Templates Strip with Icon Download Format Dropdown */}
+      {/* Saved Templates Strip with Icon Download Format Dropdown & Delete */}
       <motion.div variants={flowItem} className="flex flex-wrap items-center gap-2 pb-1">
         <span className="text-xs font-semibold text-[#8A7177] dark:text-[#9D8F99] shrink-0 mr-1">
           Saved Sheets:
         </span>
-        {artifacts.map((art) => (
-          <div
-            key={art.id}
-            className="inline-flex items-center rounded-xl fx-card shrink-0"
-          >
-            <button
-              type="button"
-              onClick={() => onLoadArtifact(art)}
-              className="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 text-xs font-medium text-[#1F1A1E] dark:text-[#F5EFF3] hover:text-[#A3265B] dark:hover:text-[#FFB1C6] transition-colors cursor-pointer whitespace-nowrap"
+        {artifacts.length === 0 ? (
+          <span className="text-xs text-[#8A7177] dark:text-[#9D8F99] italic">
+            No saved sheets yet — save your sheet above to keep it here until deleted.
+          </span>
+        ) : (
+          artifacts.map((art) => (
+            <div
+              key={art.id}
+              className="inline-flex items-center rounded-xl fx-card shrink-0"
             >
-              <FileText className="w-3.5 h-3.5 text-[#A3265B] dark:text-[#FFB1C6]" />
-              {art.title}
-            </button>
-            <div className="border-l border-[#EAE0E5] dark:border-[#342D3E] px-1">
-              <DownloadMenu
-                variant="icon"
-                align="right"
-                ariaLabel={`Download ${art.title}`}
-                options={[
-                  {
-                    id: 'png',
-                    label: 'Handwritten Image',
-                    ext: '.png',
-                    icon: <ImageIcon className="w-3.5 h-3.5" />,
-                    onSelect: () => handleDownloadSavedArtifact(art, 'png'),
-                  },
-                  {
-                    id: 'jpg',
-                    label: 'Compact Image',
-                    ext: '.jpg',
-                    icon: <FileImage className="w-3.5 h-3.5" />,
-                    onSelect: () => handleDownloadSavedArtifact(art, 'jpeg'),
-                  },
-                  {
-                    id: 'txt',
-                    label: 'Plain Text Notes',
-                    ext: '.txt',
-                    icon: <FileText className="w-3.5 h-3.5" />,
-                    onSelect: () => handleDownloadSavedArtifact(art, 'txt'),
-                  },
-                ]}
-              />
+              <button
+                type="button"
+                onClick={() => onLoadArtifact(art)}
+                className="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 text-xs font-medium text-[#1F1A1E] dark:text-[#F5EFF3] hover:text-[#A3265B] dark:hover:text-[#FFB1C6] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <FileText className="w-3.5 h-3.5 text-[#A3265B] dark:text-[#FFB1C6]" />
+                {art.title}
+              </button>
+              <div className="border-l border-[#EAE0E5] dark:border-[#342D3E] px-1 flex items-center gap-0.5">
+                <DownloadMenu
+                  variant="icon"
+                  align="right"
+                  ariaLabel={`Download ${art.title}`}
+                  options={[
+                    {
+                      id: 'png',
+                      label: 'Handwritten Image',
+                      ext: '.png',
+                      icon: <ImageIcon className="w-3.5 h-3.5" />,
+                      onSelect: () => handleDownloadSavedArtifact(art, 'png'),
+                    },
+                    {
+                      id: 'jpg',
+                      label: 'Compact Image',
+                      ext: '.jpg',
+                      icon: <FileImage className="w-3.5 h-3.5" />,
+                      onSelect: () => handleDownloadSavedArtifact(art, 'jpeg'),
+                    },
+                    {
+                      id: 'txt',
+                      label: 'Plain Text Notes',
+                      ext: '.txt',
+                      icon: <FileText className="w-3.5 h-3.5" />,
+                      onSelect: () => handleDownloadSavedArtifact(art, 'txt'),
+                    },
+                  ]}
+                />
+                {onDeleteArtifact && (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteArtifact(art.id)}
+                    aria-label={`Delete ${art.title}`}
+                    title="Delete saved sheet"
+                    className="p-1.5 rounded-lg text-[#8A7177] hover:text-[#BA1A1A] dark:hover:text-[#FCA5A5] transition-colors cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          ))
+        )}
       </motion.div>
 
       {/* Main Split Workspace */}

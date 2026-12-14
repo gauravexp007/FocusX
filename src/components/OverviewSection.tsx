@@ -13,6 +13,7 @@ import {
   Flame,
   Headphones,
   Pause,
+  Pencil,
   PenTool,
   Play,
   Plus,
@@ -58,6 +59,7 @@ interface OverviewSectionProps {
   artifacts: HandwritingArtifact[];
   streakDays: number;
   todayHours: number;
+  totalLoggedHours: number;
   weeklyChartData: Array<{ day: string; hours: number; isToday?: boolean }>;
   onNavigate: (section: SectionId) => void;
   onAddTask: (task: Omit<AcademicTask, 'id'>) => void;
@@ -75,9 +77,11 @@ interface OverviewSectionProps {
   onSelectSubject: (subject: string) => void;
   onSelectSoundscape: (sound: SoundscapeId) => void;
   onStartQuickPomodoro: () => void;
+  isAuthenticated?: boolean;
+  onEditProfile?: () => void;
 }
 
-const SUBJECTS = ['Organic Chemistry', 'Calculus II', 'Cognitive Psych', 'Algorithms'];
+const SUBJECTS = ['Deep Focus', 'Reading', 'Problem Solving', 'Revision'];
 const SOUNDSCAPE_LABELS: Record<SoundscapeId, string> = {
   rain: 'Library Rain',
   brown: 'Warm Brown Noise',
@@ -101,6 +105,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   artifacts,
   streakDays,
   todayHours,
+  totalLoggedHours,
   weeklyChartData,
   onNavigate,
   onAddTask,
@@ -118,6 +123,8 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   onSelectSubject,
   onSelectSoundscape,
   onStartQuickPomodoro,
+  isAuthenticated = false,
+  onEditProfile,
 }) => {
   const [vitalsRange, setVitalsRange] = useState<'today' | 'week' | 'month'>('month');
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
@@ -191,10 +198,12 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   const handleQuickChecklistAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickTaskTitle.trim()) return;
-    const todayLabel = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const todayLabel = now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     onAddTask({
       title: quickTaskTitle.trim(),
-      dueDate: '2026-11-29',
+      dueDate: todayIso,
       dueLabel: `Due ${todayLabel}`,
       dueTime: quickTaskTime,
       priority: 'medium',
@@ -205,7 +214,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
     setQuickTaskTitle('');
   };
 
-  const dailyPct = Math.min(100, Math.round((todayHours / preferences.dailyGoalHours) * 100));
+  const dailyPct = Math.min(100, Math.round((todayHours / Math.max(0.5, preferences.dailyGoalHours)) * 100));
   const radialCircumference = 2 * Math.PI * 40;
   const radialOffset = radialCircumference * (1 - dailyPct / 100);
 
@@ -219,13 +228,13 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
       ? `${todayHours.toFixed(1)}h`
       : vitalsRange === 'week'
         ? `${weeklyTotalHours.toFixed(1)}h`
-        : `${(122 + weeklyTotalHours).toFixed(0)}h`;
+        : `${totalLoggedHours.toFixed(1)}h`;
 
   const finishedBooksCount = books.filter((b) => b.shelf === 'finished').length;
   const readingBooks = books.filter((b) => b.shelf === 'reading').slice(0, 3);
   const activeTasks = tasks.filter((t) => t.status !== 'done');
   const completedTasks = tasks.filter((t) => t.status === 'done');
-  const firstName = preferences.studentName.split(' ')[0];
+  const firstName = (preferences.studentName || 'Scholar').trim().split(' ')[0];
 
   const upcomingDeadlines = tasks
     .filter((t) => t.status !== 'done')
@@ -258,10 +267,14 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                   Day Study Streak
                 </span>
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="fx-luxury-kicker text-[#7B646D] dark:text-[#B5A8B2]">
-                Term {preferences.termLabel} · Week {preferences.termWeek}
-              </span>
+              {preferences.termLabel && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="fx-luxury-kicker text-[#7B646D] dark:text-[#B5A8B2]">
+                    Term {preferences.termLabel} · Week {preferences.termWeek}
+                  </span>
+                </>
+              )}
             </div>
 
             {/* Luxury Editorial Greeting + Preserved LEMON MILK Bold User Name */}
@@ -305,6 +318,18 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 Review Task Queue
                 <ArrowRight className="w-3.5 h-3.5" />
               </motion.button>
+              {isAuthenticated && onEditProfile && (
+                <motion.button
+                  type="button"
+                  whileHover={{ y: -1 }}
+                  whileTap={{ scale: 0.97 }}
+                  onClick={onEditProfile}
+                  className="inline-flex items-center gap-2 fx-neu-raised text-[#1F1A1E] dark:text-[#F5EFF3] text-xs font-semibold px-4 py-2.5 rounded-xl cursor-pointer whitespace-nowrap"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[#A3265B] dark:text-[#FFB1C6]" />
+                  Edit Profile
+                </motion.button>
+              )}
             </div>
           </div>
 
@@ -397,7 +422,10 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               {
                 label: 'Study Time',
                 value: studyTimeValue,
-                sub: '+14% vs prior period',
+                sub:
+                  focusLogs.length > 0
+                    ? `${focusLogs.length} focus ${focusLogs.length === 1 ? 'session' : 'sessions'} logged`
+                    : `Daily goal: ${preferences.dailyGoalHours.toFixed(1)}h`,
                 cta: 'View full analytics',
                 icon: Clock,
                 accent: 'text-[#006948] dark:text-[#6EE7B7]',
@@ -1015,41 +1043,57 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
 
           <div className="flex flex-col gap-4">
-            {readingBooks.map((book) => {
-              const total = Math.max(1, book.totalPages);
-              const read = Math.max(0, Math.min(total, book.currentPage || 0));
-              const exactFrac = read / total;
-              const rawPct = exactFrac * 100;
-              const pctLabel =
-                rawPct === 0 || rawPct === 100 ? `${Math.round(rawPct)}%` : `${Number(rawPct.toFixed(1))}%`;
-              return (
-                <div key={book.id} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2 text-sm">
-                    <div className="truncate">
-                      <span className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                        {book.title}
-                      </span>
-                      <span className="text-xs text-[#8A7177] dark:text-[#9D8F99]">
-                        {' '}
-                        · {book.author}
+            {readingBooks.length === 0 ? (
+              <div className="fx-neu-inset rounded-xl p-5 text-center flex flex-col items-center gap-2">
+                <BookOpen className="w-5 h-5 text-[#8A7177] dark:text-[#9D8F99]" />
+                <p className="text-xs font-medium text-[#574146] dark:text-[#C4B7C1]">
+                  No books on your shelf yet.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('reading')}
+                  className="text-xs font-semibold text-[#006948] dark:text-[#58CD9B] hover:underline cursor-pointer"
+                >
+                  Upload or add your first book →
+                </button>
+              </div>
+            ) : (
+              readingBooks.map((book) => {
+                const total = Math.max(1, book.totalPages);
+                const read = Math.max(0, Math.min(total, book.currentPage || 0));
+                const exactFrac = read / total;
+                const rawPct = exactFrac * 100;
+                const pctLabel =
+                  rawPct === 0 || rawPct === 100 ? `${Math.round(rawPct)}%` : `${Number(rawPct.toFixed(1))}%`;
+                return (
+                  <div key={book.id} className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2 text-sm">
+                      <div className="truncate">
+                        <span className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                          {book.title}
+                        </span>
+                        <span className="text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                          {' '}
+                          · {book.author}
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono font-semibold text-[#006948] dark:text-[#6EE7B7] tabular-nums shrink-0">
+                        {read}/{total} p · {pctLabel}
                       </span>
                     </div>
-                    <span className="text-xs font-mono font-semibold text-[#006948] dark:text-[#6EE7B7] tabular-nums shrink-0">
-                      {read}/{total} p · {pctLabel}
-                    </span>
+                    <div className="w-full h-2.5 rounded-full fx-neu-inset overflow-hidden">
+                      <motion.div
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: exactFrac }}
+                        transition={{ duration: 0.75, ease: FLOW_EASE }}
+                        style={{ transformOrigin: 'left' }}
+                        className="h-full w-full rounded-full bg-[#006948] dark:bg-[#58CD9B]"
+                      />
+                    </div>
                   </div>
-                  <div className="w-full h-2.5 rounded-full fx-neu-inset overflow-hidden">
-                    <motion.div
-                      initial={{ scaleX: 0 }}
-                      animate={{ scaleX: exactFrac }}
-                      transition={{ duration: 0.75, ease: FLOW_EASE }}
-                      style={{ transformOrigin: 'left' }}
-                      className="h-full w-full rounded-full bg-[#006948] dark:bg-[#58CD9B]"
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
 
@@ -1074,34 +1118,50 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
 
           <div className="flex flex-col divide-y divide-[#F0E5EB] dark:divide-[#2B2533]">
-            {upcomingDeadlines.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate('tasks')}
-                className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-left group cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#A3265B] dark:group-hover:text-[#FFB1C6] transition-colors truncate">
-                    {item.title}
-                  </div>
-                  <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5 truncate">
-                    {[item.subject, item.dueTime, `${item.estimatedBlocks} focus blocks est.`]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </div>
-                </div>
-                <span
-                  className={`text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums ${
-                    item.priority === 'high'
-                      ? 'text-[#BA1A1A] dark:text-[#FCA5A5]'
-                      : 'text-[#B45309] dark:text-[#FCD34D]'
-                  }`}
+            {upcomingDeadlines.length === 0 ? (
+              <div className="fx-neu-inset rounded-xl p-5 text-center flex flex-col items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-[#8A7177] dark:text-[#9D8F99]" />
+                <p className="text-xs font-medium text-[#574146] dark:text-[#C4B7C1]">
+                  No upcoming deadlines yet.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('tasks')}
+                  className="text-xs font-semibold text-[#006948] dark:text-[#58CD9B] hover:underline cursor-pointer"
                 >
-                  {item.dueLabel}
-                </span>
-              </button>
-            ))}
+                  Add your first task →
+                </button>
+              </div>
+            ) : (
+              upcomingDeadlines.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate('tasks')}
+                  className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4 text-left group cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#A3265B] dark:group-hover:text-[#FFB1C6] transition-colors truncate">
+                      {item.title}
+                    </div>
+                    <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5 truncate">
+                      {[item.subject, item.dueTime, `${item.estimatedBlocks} focus blocks est.`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  </div>
+                  <span
+                    className={`text-xs font-semibold whitespace-nowrap shrink-0 tabular-nums ${
+                      item.priority === 'high'
+                        ? 'text-[#BA1A1A] dark:text-[#FCA5A5]'
+                        : 'text-[#B45309] dark:text-[#FCD34D]'
+                    }`}
+                  >
+                    {item.dueLabel}
+                  </span>
+                </button>
+              ))
+            )}
           </div>
         </section>
       </motion.div>
@@ -1114,7 +1174,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               Recent Handwriting Studio Sheets
             </h3>
             <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
-              Click any sheet to reopen and customize in the Text-to-Handwriting studio
+              Click any saved sheet to reopen and customize in the Text-to-Handwriting studio
             </p>
           </div>
           <button
@@ -1126,37 +1186,53 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {artifacts.slice(0, 3).map((art) => (
-            <motion.button
-              key={art.id}
+        {artifacts.length === 0 ? (
+          <div className="fx-neu-inset rounded-xl p-6 text-center flex flex-col items-center gap-2">
+            <PenTool className="w-5 h-5 text-[#8A7177] dark:text-[#9D8F99]" />
+            <p className="text-xs font-medium text-[#574146] dark:text-[#C4B7C1]">
+              No saved handwriting sheets yet.
+            </p>
+            <button
               type="button"
-              whileHover={{ y: -3 }}
-              whileTap={{ scale: 0.985 }}
-              transition={FLOW_SPRING}
-              onClick={() => onOpenArtifact(art)}
-              className="group text-left rounded-xl fx-neu-raised overflow-hidden transition-all cursor-pointer"
+              onClick={() => onNavigate('handwriting')}
+              className="text-xs font-semibold text-[#A3265B] dark:text-[#FFB1C6] hover:underline cursor-pointer"
             >
-              <div className="h-28 p-4 paper-ruled overflow-hidden relative border-b border-[#EAE0E5] dark:border-[#312B3A]">
-                <p
-                  className="text-[#1E3A8A] text-lg leading-6 line-clamp-3 select-none transition-transform duration-200 group-hover:scale-[1.02]"
-                  style={{ fontFamily: '"Caveat", cursive' }}
-                >
-                  {art.text.replace(/^#\s*/, '')}
-                </p>
-                <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#FEFDFB] to-transparent" />
-              </div>
-              <div className="p-3.5">
-                <div className="text-sm font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#A3265B] dark:group-hover:text-[#FFB1C6] truncate transition-colors">
-                  {art.title}
+              Create your first handwriting sheet →
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {artifacts.slice(0, 3).map((art) => (
+              <motion.button
+                key={art.id}
+                type="button"
+                whileHover={{ y: -3 }}
+                whileTap={{ scale: 0.985 }}
+                transition={FLOW_SPRING}
+                onClick={() => onOpenArtifact(art)}
+                className="group text-left rounded-xl fx-neu-raised overflow-hidden transition-all cursor-pointer"
+              >
+                <div className="h-28 p-4 paper-ruled overflow-hidden relative border-b border-[#EAE0E5] dark:border-[#312B3A]">
+                  <p
+                    className="text-[#1E3A8A] text-lg leading-6 line-clamp-3 select-none transition-transform duration-200 group-hover:scale-[1.02]"
+                    style={{ fontFamily: '"Caveat", cursive' }}
+                  >
+                    {art.text.replace(/^#\s*/, '')}
+                  </p>
+                  <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-[#FEFDFB] to-transparent" />
                 </div>
-                <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
-                  {art.subject} · {art.pages} {art.pages === 1 ? 'page' : 'pages'} · {art.updatedAt}
+                <div className="p-3.5">
+                  <div className="text-sm font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] group-hover:text-[#A3265B] dark:group-hover:text-[#FFB1C6] truncate transition-colors">
+                    {art.title}
+                  </div>
+                  <div className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
+                    {art.subject} · {art.pages} {art.pages === 1 ? 'page' : 'pages'} · {art.updatedAt}
+                  </div>
                 </div>
-              </div>
-            </motion.button>
-          ))}
-        </div>
+              </motion.button>
+            ))}
+          </div>
+        )}
       </motion.section>
     </motion.div>
   );

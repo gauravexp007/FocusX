@@ -40,6 +40,35 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
 
+    function hasApprovedPrivateAccess(ownerId, uploadId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/accessRequests/$(uploadId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/accessRequests/$(uploadId + '_' + request.auth.uid)).data.status == 'approved' &&
+        get(/databases/$(database)/documents/accessRequests/$(uploadId + '_' + request.auth.uid)).data.ownerId == ownerId;
+    }
+
+    function isConversationParticipant(conversationId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/directConversations/$(conversationId)) &&
+        (
+          get(/databases/$(database)/documents/directConversations/$(conversationId)).data.participantA == request.auth.uid ||
+          get(/databases/$(database)/documents/directConversations/$(conversationId)).data.participantB == request.auth.uid
+        );
+    }
+
+    function canReadUploadBlob(uploadId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/uploadBlobs/$(uploadId)) &&
+        (
+          get(/databases/$(database)/documents/uploadBlobs/$(uploadId)).data.isPublic == true ||
+          get(/databases/$(database)/documents/uploadBlobs/$(uploadId)).data.ownerId == request.auth.uid ||
+          hasApprovedPrivateAccess(
+            get(/databases/$(database)/documents/uploadBlobs/$(uploadId)).data.ownerId,
+            uploadId
+          )
+        );
+    }
+
     // --- Standalone Entity Validation Blueprints ---
     function isValidUserProfile(data) {
       return data.keys().hasAll([
@@ -376,6 +405,9 @@ service cloud.firestore {
           'content',
           'downloadURL',
           'isPublic',
+          'visibility',
+          'requiresCode',
+          'allowDownload',
           'createdAt'
         ]) &&
         data.keys().hasOnly([
@@ -395,6 +427,11 @@ service cloud.firestore {
           'content',
           'downloadURL',
           'isPublic',
+          'visibility',
+          'requiresCode',
+          'allowDownload',
+          'previewThumb',
+          'hasBlob',
           'createdAt'
         ]) &&
         data.id is string &&
@@ -425,7 +462,7 @@ service cloud.firestore {
         data.mimeType.size() <= 100 &&
         data.sizeBytes is number &&
         data.sizeBytes >= 0 &&
-        data.sizeBytes <= 104857600 &&
+        data.sizeBytes <= 10485760 &&
         data.pages is number &&
         data.pages >= 1 &&
         data.pages <= 5000 &&
@@ -433,18 +470,363 @@ service cloud.firestore {
         data.content.size() <= 18000 &&
         data.downloadURL is string &&
         data.downloadURL.size() <= 1200 &&
+        (!('previewThumb' in data) || (data.previewThumb is string && data.previewThumb.size() <= 65000)) &&
+        (!('hasBlob' in data) || data.hasBlob is bool) &&
         data.isPublic is bool &&
         data.isPublic == true &&
+        data.visibility is string &&
+        data.visibility.size() <= 10 &&
+        data.visibility in ['public', 'private'] &&
+        data.requiresCode is bool &&
+        data.allowDownload is bool &&
+        (
+          (data.visibility == 'public' && data.requiresCode == false) ||
+          (
+            data.visibility == 'private' &&
+            data.requiresCode == true &&
+            data.content == '' &&
+            data.downloadURL == '' &&
+            (!('previewThumb' in data) || data.previewThumb == '')
+          )
+        ) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUploadBlobManifest(data) {
+      return data.keys().hasAll([
+          'uploadId',
+          'ownerId',
+          'fileName',
+          'mimeType',
+          'sizeBytes',
+          'chunkCount',
+          'visibility',
+          'isPublic',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uploadId',
+          'ownerId',
+          'fileName',
+          'mimeType',
+          'sizeBytes',
+          'chunkCount',
+          'visibility',
+          'isPublic',
+          'createdAt'
+        ]) &&
+        data.uploadId is string &&
+        isValidId(data.uploadId) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.fileName is string &&
+        data.fileName.size() >= 1 &&
+        data.fileName.size() <= 160 &&
+        data.mimeType is string &&
+        data.mimeType.size() <= 100 &&
+        data.sizeBytes is number &&
+        data.sizeBytes >= 1 &&
+        data.sizeBytes <= 10485760 &&
+        data.chunkCount is number &&
+        data.chunkCount >= 1 &&
+        data.chunkCount <= 24 &&
+        data.visibility is string &&
+        data.visibility.size() <= 10 &&
+        data.visibility in ['public', 'private'] &&
+        data.isPublic is bool &&
+        (
+          (data.visibility == 'public' && data.isPublic == true) ||
+          (data.visibility == 'private' && data.isPublic == false)
+        ) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUploadBlobChunk(data) {
+      return data.keys().hasAll([
+          'uploadId',
+          'ownerId',
+          'chunkIndex',
+          'data',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uploadId',
+          'ownerId',
+          'chunkIndex',
+          'data',
+          'createdAt'
+        ]) &&
+        data.uploadId is string &&
+        isValidId(data.uploadId) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.chunkIndex is number &&
+        data.chunkIndex >= 0 &&
+        data.chunkIndex <= 23 &&
+        data.data is string &&
+        data.data.size() >= 1 &&
+        data.data.size() <= 720000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPrivateNoteVault(data) {
+      return data.keys().hasAll([
+          'uploadId',
+          'ownerId',
+          'accessCode',
+          'codeHash',
+          'content',
+          'downloadURL',
+          'fileName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uploadId',
+          'ownerId',
+          'accessCode',
+          'codeHash',
+          'content',
+          'downloadURL',
+          'fileName',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uploadId is string &&
+        isValidId(data.uploadId) &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.accessCode is string &&
+        data.accessCode.size() <= 24 &&
+        data.codeHash is string &&
+        data.codeHash.size() <= 64 &&
+        data.content is string &&
+        data.content.size() <= 18000 &&
+        data.downloadURL is string &&
+        data.downloadURL.size() <= 1200 &&
+        data.fileName is string &&
+        data.fileName.size() <= 160 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data) {
+      return data.keys().hasAll([
+          'id',
+          'uploadId',
+          'uploadTitle',
+          'uploadKind',
+          'uploadSubject',
+          'ownerId',
+          'ownerUsername',
+          'ownerName',
+          'ownerPhoto',
+          'requesterId',
+          'requesterUsername',
+          'requesterName',
+          'requesterPhoto',
+          'message',
+          'status',
+          'sharedCode',
+          'ownerRead',
+          'requesterRead',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'uploadId',
+          'uploadTitle',
+          'uploadKind',
+          'uploadSubject',
+          'ownerId',
+          'ownerUsername',
+          'ownerName',
+          'ownerPhoto',
+          'requesterId',
+          'requesterUsername',
+          'requesterName',
+          'requesterPhoto',
+          'message',
+          'status',
+          'sharedCode',
+          'ownerRead',
+          'requesterRead',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string &&
+        isValidId(data.id) &&
+        data.uploadId is string &&
+        isValidId(data.uploadId) &&
+        data.uploadTitle is string &&
+        data.uploadTitle.size() >= 1 &&
+        data.uploadTitle.size() <= 160 &&
+        data.uploadKind is string &&
+        data.uploadKind.size() <= 20 &&
+        data.uploadKind in ['note', 'document', 'file', 'handwriting'] &&
+        data.uploadSubject is string &&
+        data.uploadSubject.size() <= 80 &&
+        data.ownerId is string &&
+        isValidId(data.ownerId) &&
+        data.ownerUsername is string &&
+        data.ownerUsername.size() <= 24 &&
+        data.ownerName is string &&
+        data.ownerName.size() >= 1 &&
+        data.ownerName.size() <= 80 &&
+        data.ownerPhoto is string &&
+        data.ownerPhoto.size() <= 500 &&
+        data.requesterId is string &&
+        isValidId(data.requesterId) &&
+        data.requesterId != data.ownerId &&
+        (data.ownerId == request.auth.uid || data.requesterId == request.auth.uid) &&
+        data.requesterUsername is string &&
+        data.requesterUsername.size() <= 24 &&
+        data.requesterName is string &&
+        data.requesterName.size() >= 1 &&
+        data.requesterName.size() <= 80 &&
+        data.requesterPhoto is string &&
+        data.requesterPhoto.size() <= 500 &&
+        data.message is string &&
+        data.message.size() <= 200 &&
+        data.status is string &&
+        data.status.size() <= 16 &&
+        data.status in ['pending', 'approved', 'declined'] &&
+        data.sharedCode is string &&
+        data.sharedCode.size() <= 24 &&
+        data.sharedCode == '' &&
+        data.ownerRead is bool &&
+        data.requesterRead is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDirectConversation(data) {
+      return data.keys().hasAll([
+          'id',
+          'participantA',
+          'participantB',
+          'participantAName',
+          'participantAUsername',
+          'participantAPhoto',
+          'participantBName',
+          'participantBUsername',
+          'participantBPhoto',
+          'lastMessage',
+          'lastSenderId',
+          'unreadByA',
+          'unreadByB',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'participantA',
+          'participantB',
+          'participantAName',
+          'participantAUsername',
+          'participantAPhoto',
+          'participantBName',
+          'participantBUsername',
+          'participantBPhoto',
+          'lastMessage',
+          'lastSenderId',
+          'unreadByA',
+          'unreadByB',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id is string &&
+        isValidId(data.id) &&
+        data.participantA is string &&
+        isValidId(data.participantA) &&
+        data.participantB is string &&
+        isValidId(data.participantB) &&
+        data.participantA < data.participantB &&
+        data.participantAName is string &&
+        data.participantAName.size() >= 1 &&
+        data.participantAName.size() <= 80 &&
+        data.participantAUsername is string &&
+        data.participantAUsername.size() <= 24 &&
+        data.participantAPhoto is string &&
+        data.participantAPhoto.size() <= 500 &&
+        data.participantBName is string &&
+        data.participantBName.size() >= 1 &&
+        data.participantBName.size() <= 80 &&
+        data.participantBUsername is string &&
+        data.participantBUsername.size() <= 24 &&
+        data.participantBPhoto is string &&
+        data.participantBPhoto.size() <= 500 &&
+        data.lastMessage is string &&
+        data.lastMessage.size() >= 1 &&
+        data.lastMessage.size() <= 200 &&
+        data.lastSenderId is string &&
+        isValidId(data.lastSenderId) &&
+        (data.lastSenderId == data.participantA || data.lastSenderId == data.participantB) &&
+        data.unreadByA is number &&
+        data.unreadByA >= 0 &&
+        data.unreadByA <= 999 &&
+        data.unreadByB is number &&
+        data.unreadByB >= 0 &&
+        data.unreadByB <= 999 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDirectMessage(data) {
+      return data.keys().hasAll([
+          'id',
+          'conversationId',
+          'senderId',
+          'senderUsername',
+          'senderName',
+          'senderPhoto',
+          'recipientId',
+          'text',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'conversationId',
+          'senderId',
+          'senderUsername',
+          'senderName',
+          'senderPhoto',
+          'recipientId',
+          'text',
+          'createdAt'
+        ]) &&
+        data.id is string &&
+        isValidId(data.id) &&
+        data.conversationId is string &&
+        isValidId(data.conversationId) &&
+        data.senderId is string &&
+        isValidId(data.senderId) &&
+        data.senderId == request.auth.uid &&
+        data.senderUsername is string &&
+        data.senderUsername.size() <= 24 &&
+        data.senderName is string &&
+        data.senderName.size() >= 1 &&
+        data.senderName.size() <= 80 &&
+        data.senderPhoto is string &&
+        data.senderPhoto.size() <= 500 &&
+        data.recipientId is string &&
+        isValidId(data.recipientId) &&
+        data.recipientId != data.senderId &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 1000 &&
         data.createdAt is timestamp;
     }
 
     // --- Collection: /usernames/{username} (Global Unique Username Registry) ---
     match /usernames/{username} {
-      // Allow single-document lookup by verified users to check username availability (no list/scraping)
       allow get: if isVerifiedUser() && isValidUsername(username);
       allow list: if false;
 
-      // Atomic unique claim: only succeeds if username does not yet exist
       allow create: if isVerifiedUser() &&
         isValidUsername(username) &&
         !exists(/databases/$(database)/documents/usernames/$(username)) &&
@@ -453,7 +835,6 @@ service cloud.firestore {
 
       allow update: if false;
 
-      // Only the owning user can release their own username when switching
       allow delete: if isVerifiedUser() &&
         isValidUsername(username) &&
         existing().uid == request.auth.uid;
@@ -542,11 +923,288 @@ service cloud.firestore {
         incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time;
 
+      allow update: if isVerifiedUser() &&
+        isValidId(uploadId) &&
+        isValidPublicUpload(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().id == existing().id &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['allowDownload']);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(uploadId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: /uploadBlobs/{uploadId} (Chunked Binary Document Storage up to 10 MB) ---
+    match /uploadBlobs/{uploadId} {
+      allow get: if isSignedIn() &&
+        isValidId(uploadId) &&
+        (
+          existing().isPublic == true ||
+          existing().ownerId == request.auth.uid ||
+          hasApprovedPrivateAccess(existing().ownerId, uploadId)
+        );
+
+      allow list: if isSignedIn() &&
+        resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(uploadId) &&
+        isValidUploadBlobManifest(incoming()) &&
+        incoming().uploadId == uploadId &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+
       allow update: if false;
 
       allow delete: if isVerifiedUser() &&
         isValidId(uploadId) &&
         existing().ownerId == request.auth.uid;
+
+      // --- Subcollection: /uploadBlobs/{uploadId}/chunks/{chunkId} ---
+      match /chunks/{chunkId} {
+        allow get: if isSignedIn() &&
+          isValidId(uploadId) &&
+          isValidId(chunkId) &&
+          canReadUploadBlob(uploadId);
+
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(uploadId) &&
+          isValidId(chunkId) &&
+          isValidUploadBlobChunk(incoming()) &&
+          incoming().uploadId == uploadId &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/uploadBlobs/$(uploadId)) &&
+          get(/databases/$(database)/documents/uploadBlobs/$(uploadId)).data.ownerId == request.auth.uid;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(uploadId) &&
+          isValidId(chunkId) &&
+          existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // --- Collection: /privateCodeVaults/{vaultKey} (Deprecated — Locked Down for Approval-Only Flow) ---
+    match /privateCodeVaults/{vaultKey} {
+      allow get, list, create, update: if false;
+      allow delete: if isVerifiedUser() &&
+        isValidId(vaultKey) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    // --- Collection: /accessRequests/{requestId} (Approval-Only Private Note Permission Requests) ---
+    match /accessRequests/{requestId} {
+      allow get: if isSignedIn() &&
+        isValidId(requestId) &&
+        (existing().ownerId == request.auth.uid || existing().requesterId == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        (resource.data.ownerId == request.auth.uid || resource.data.requesterId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidAccessRequest(incoming()) &&
+        incoming().id == requestId &&
+        requestId == incoming().uploadId + '_' + request.auth.uid &&
+        incoming().requesterId == request.auth.uid &&
+        incoming().ownerId != request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().sharedCode == '' &&
+        incoming().ownerRead == false &&
+        incoming().requesterRead == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidAccessRequest(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().uploadId == existing().uploadId &&
+        incoming().uploadTitle == existing().uploadTitle &&
+        incoming().uploadKind == existing().uploadKind &&
+        incoming().uploadSubject == existing().uploadSubject &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().requesterId == existing().requesterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Owner approves pending request (grants direct open permission, no code)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'approved' &&
+            incoming().sharedCode == '' &&
+            incoming().ownerRead == true &&
+            incoming().requesterRead == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'sharedCode',
+              'ownerRead',
+              'requesterRead',
+              'updatedAt'
+            ])
+          ) ||
+          // Action: Owner declines pending request
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'pending' &&
+            incoming().status == 'declined' &&
+            incoming().sharedCode == '' &&
+            incoming().ownerRead == true &&
+            incoming().requesterRead == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'sharedCode',
+              'ownerRead',
+              'requesterRead',
+              'updatedAt'
+            ])
+          ) ||
+          // Action: Owner marks notification as read
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['ownerRead', 'updatedAt'])
+          ) ||
+          // Action: Requester marks notification response as read
+          (
+            existing().requesterId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['requesterRead', 'updatedAt'])
+          ) ||
+          // Action: Requester re-requests after a declined request
+          (
+            existing().requesterId == request.auth.uid &&
+            existing().status == 'declined' &&
+            incoming().status == 'pending' &&
+            incoming().sharedCode == '' &&
+            incoming().ownerRead == false &&
+            incoming().requesterRead == true &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'message',
+              'sharedCode',
+              'ownerRead',
+              'requesterRead',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        (existing().ownerId == request.auth.uid || existing().requesterId == request.auth.uid);
+    }
+
+    // --- Collection: /directConversations/{conversationId} (Private 1-on-1 DMs) ---
+    match /directConversations/{conversationId} {
+      allow get: if isSignedIn() &&
+        isValidId(conversationId) &&
+        (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        (resource.data.participantA == request.auth.uid || resource.data.participantB == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(conversationId) &&
+        isValidDirectConversation(incoming()) &&
+        incoming().id == conversationId &&
+        conversationId == incoming().participantA + '_' + incoming().participantB &&
+        (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid) &&
+        incoming().lastSenderId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().participantA == request.auth.uid && incoming().unreadByA == 0 && incoming().unreadByB == 1) ||
+          (incoming().participantB == request.auth.uid && incoming().unreadByB == 0 && incoming().unreadByA == 1)
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(conversationId) &&
+        isValidDirectConversation(incoming()) &&
+        (existing().participantA == request.auth.uid || existing().participantB == request.auth.uid) &&
+        incoming().id == existing().id &&
+        incoming().participantA == existing().participantA &&
+        incoming().participantB == existing().participantB &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Participant sends a new message in this thread
+          (
+            incoming().lastSenderId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantAName',
+              'participantAUsername',
+              'participantAPhoto',
+              'participantBName',
+              'participantBUsername',
+              'participantBPhoto',
+              'lastMessage',
+              'lastSenderId',
+              'unreadByA',
+              'unreadByB',
+              'updatedAt'
+            ])
+          ) ||
+          // Action: Participant A marks thread read
+          (
+            existing().participantA == request.auth.uid &&
+            incoming().unreadByA == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['unreadByA', 'updatedAt'])
+          ) ||
+          // Action: Participant B marks thread read
+          (
+            existing().participantB == request.auth.uid &&
+            incoming().unreadByB == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['unreadByB', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+
+      // --- Subcollection: /directConversations/{conversationId}/messages/{messageId} ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          (existing().senderId == request.auth.uid || existing().recipientId == request.auth.uid);
+
+        allow list: if isSignedIn() &&
+          isValidId(conversationId) &&
+          isConversationParticipant(conversationId);
+
+        allow create: if isVerifiedUser() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          isValidDirectMessage(incoming()) &&
+          incoming().id == messageId &&
+          incoming().conversationId == conversationId &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          isConversationParticipant(conversationId) &&
+          (
+            (
+              get(/databases/$(database)/documents/directConversations/$(conversationId)).data.participantA == request.auth.uid &&
+              incoming().recipientId == get(/databases/$(database)/documents/directConversations/$(conversationId)).data.participantB
+            ) ||
+            (
+              get(/databases/$(database)/documents/directConversations/$(conversationId)).data.participantB == request.auth.uid &&
+              incoming().recipientId == get(/databases/$(database)/documents/directConversations/$(conversationId)).data.participantA
+            )
+          );
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(conversationId) &&
+          isValidId(messageId) &&
+          existing().senderId == request.auth.uid;
+      }
     }
 
     // --- Collection: /users/{userId} (Private Account & PII strictly owner-only) ---
@@ -568,7 +1226,6 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         (
-          // Action: Update academic profile, identity details, and study preferences
           incoming().diff(existing()).affectedKeys().hasOnly([
             'displayName',
             'photoURL',
@@ -591,7 +1248,6 @@ service cloud.firestore {
             'weeklyDigest',
             'updatedAt'
           ]) ||
-          // Action: Sync Google identity metadata on sign-in
           incoming().diff(existing()).affectedKeys().hasOnly([
             'email',
             'displayName',
@@ -629,11 +1285,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
           (
-            // Action: Update task status
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
-            // Action: Increment completed focus blocks
             incoming().diff(existing()).affectedKeys().hasOnly(['completedBlocks', 'updatedAt']) ||
-            // Action: Edit full task details
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title',
               'subject',
@@ -676,6 +1329,51 @@ service cloud.firestore {
         allow delete: if isOwner(userId) &&
           isValidId(userId) &&
           isValidId(logId) &&
+          userExists(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/privateVaults/{uploadId} (Owner or Approved Requester) ---
+      match /privateVaults/{uploadId} {
+        allow get: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(uploadId) &&
+          (request.auth.uid == userId || hasApprovedPrivateAccess(userId, uploadId));
+
+        allow list: if isOwner(userId) &&
+          isValidId(userId) &&
+          resource.data.ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(uploadId) &&
+          isValidPrivateNoteVault(incoming()) &&
+          incoming().uploadId == uploadId &&
+          incoming().ownerId == userId &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          userExists(userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(uploadId) &&
+          isValidPrivateNoteVault(incoming()) &&
+          incoming().uploadId == existing().uploadId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'accessCode',
+            'codeHash',
+            'content',
+            'downloadURL',
+            'fileName',
+            'updatedAt'
+          ]) &&
+          userExists(userId);
+
+        allow delete: if isOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(uploadId) &&
           userExists(userId);
       }
     }

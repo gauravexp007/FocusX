@@ -1,10 +1,12 @@
 import { User } from 'firebase/auth';
 import {
   get as rtdbGet,
+  onValue as rtdbOnValue,
   ref as rtdbRef,
   remove as rtdbRemove,
   serverTimestamp as rtdbServerTimestamp,
   set as rtdbSet,
+  update as rtdbUpdate,
 } from 'firebase/database';
 import {
   collection,
@@ -16,11 +18,17 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
 import { db, rtdb } from '../firebase';
-import { UserPreferences } from '../types';
+import { NoteVisibility, UserPreferences } from '../types';
 import { isValidUsernameFormat, normalizeUsername, sanitizeDocId } from './firebaseSync';
+import {
+  deleteDocumentBlobFromDatabase,
+  MAX_PREVIEW_THUMB_CHARS,
+  MAX_SINGLE_UPLOAD_BYTES,
+} from './documentBlobStore';
 
 export interface PublicUserProfile {
   uid: string;
@@ -453,7 +461,7 @@ export async function unfollowUserAccount(
 }
 
 // ============================================================================
-// Public Uploads (Notes, Documents, Uploaded Files & Handwriting Sheets)
+// Uploads (Public & Code-Protected Private Notes, Documents, Files & Sheets)
 // ============================================================================
 
 export type PublicUploadKind = 'note' | 'document' | 'file' | 'handwriting';
@@ -475,6 +483,11 @@ export interface PublicUploadItem {
   content: string;
   downloadURL: string;
   isPublic: boolean;
+  visibility: NoteVisibility;
+  requiresCode: boolean;
+  allowDownload: boolean;
+  previewThumb?: string;
+  hasBlob?: boolean;
   createdAtMs: number;
 }
 
@@ -490,6 +503,49 @@ export interface PublishUploadInput {
   pages?: number;
   content?: string;
   downloadURL?: string;
+  previewThumb?: string;
+  hasBlob?: boolean;
+  visibility?: NoteVisibility;
+  allowDownload?: boolean;
+}
+
+export interface PrivateNoteVaultRecord {
+  uploadId: string;
+  ownerId: string;
+  content: string;
+  downloadURL: string;
+  fileName: string;
+}
+
+export interface UnlockedPrivatePayload {
+  unlocked: boolean;
+  content: string;
+  downloadURL: string;
+  fileName: string;
+}
+
+export type AccessRequestStatus = 'pending' | 'approved' | 'declined';
+
+export interface NoteAccessRequest {
+  id: string;
+  uploadId: string;
+  uploadTitle: string;
+  uploadKind: PublicUploadKind;
+  uploadSubject: string;
+  ownerId: string;
+  ownerUsername: string;
+  ownerName: string;
+  ownerPhoto: string;
+  requesterId: string;
+  requesterUsername: string;
+  requesterName: string;
+  requesterPhoto: string;
+  message: string;
+  status: AccessRequestStatus;
+  ownerRead: boolean;
+  requesterRead: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
 }
 
 export function formatFileSize(bytes: number): string {
@@ -497,6 +553,38 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatNotificationTimestamp(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return 'Just now';
+  const now = Date.now();
+  const diffSec = Math.max(0, Math.floor((now - ms) / 1000));
+  const date = new Date(ms);
+  const timeStr = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const dateStr = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+  if (diffSec < 45) return `Just now · ${timeStr}`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago · ${timeStr}`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago · ${timeStr}`;
+  return `${dateStr} · ${timeStr}`;
+}
+
+function extractTimestampMs(rawTs: unknown, fallbackMs: unknown): number {
+  if (typeof fallbackMs === 'number' && Number.isFinite(fallbackMs) && fallbackMs > 0) {
+    return fallbackMs;
+  }
+  if (typeof rawTs === 'number' && Number.isFinite(rawTs) && rawTs > 0) {
+    return rawTs;
+  }
+  if (
+    rawTs &&
+    typeof rawTs === 'object' &&
+    'toMillis' in rawTs &&
+    typeof (rawTs as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return (rawTs as { toMillis: () => number }).toMillis();
+  }
+  return Date.now();
 }
 
 function normalizeUploadDoc(
@@ -512,19 +600,11 @@ function normalizeUploadDoc(
   const kind: PublicUploadKind =
     rawKind === 'document' || rawKind === 'file' || rawKind === 'handwriting' ? rawKind : 'note';
 
-  let createdAtMs = Date.now();
-  if (typeof raw.createdAtMs === 'number' && Number.isFinite(raw.createdAtMs)) {
-    createdAtMs = raw.createdAtMs;
-  } else if (typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt)) {
-    createdAtMs = raw.createdAt;
-  } else if (
-    raw.createdAt &&
-    typeof raw.createdAt === 'object' &&
-    'toMillis' in raw.createdAt &&
-    typeof (raw.createdAt as { toMillis?: unknown }).toMillis === 'function'
-  ) {
-    createdAtMs = (raw.createdAt as { toMillis: () => number }).toMillis();
-  }
+  const visibility: NoteVisibility =
+    raw.visibility === 'private' || raw.requiresCode === true ? 'private' : 'public';
+  const requiresCode = visibility === 'private';
+
+  const createdAtMs = extractTimestampMs(raw.createdAt, raw.createdAtMs);
 
   return {
     id,
@@ -538,18 +618,28 @@ function normalizeUploadDoc(
     subject: clampStr(raw.subject, 80, 'Study'),
     fileName: clampStr(raw.fileName, 160, ''),
     mimeType: clampStr(raw.mimeType, 100, ''),
-    sizeBytes: clampNum(raw.sizeBytes, 0, 104857600, 0),
+    sizeBytes: clampNum(raw.sizeBytes, 0, MAX_SINGLE_UPLOAD_BYTES, 0),
     pages: clampNum(raw.pages, 1, 5000, 1),
-    content: clampStr(raw.content, 18000, ''),
-    downloadURL: clampStr(raw.downloadURL, 1200, ''),
+    content: requiresCode ? '' : clampStr(raw.content, 18000, ''),
+    downloadURL: requiresCode ? '' : clampStr(raw.downloadURL, 1200, ''),
+    previewThumb: requiresCode ? '' : clampStr(raw.previewThumb, MAX_PREVIEW_THUMB_CHARS, ''),
+    hasBlob: Boolean(raw.hasBlob),
     isPublic: raw.isPublic !== false,
+    visibility,
+    requiresCode,
+    allowDownload: raw.allowDownload !== false,
     createdAtMs,
   };
 }
 
 /**
  * Publishes a user's note, document, file, or handwriting sheet into the shared
- * searchable uploads directory and the user's Profile > Uploads tab.
+ * searchable uploads directory and Profile > Uploads.
+ *
+ * - Public mode: full content & downloadURL are open to search, reading, and sharing.
+ * - Private mode: only safe metadata is published to the catalog; private content and
+ *   file URLs stay protected in the owner's private vault until the owner approves a
+ *   requester's access request.
  */
 export async function publishPublicUpload(
   user: User,
@@ -563,6 +653,15 @@ export async function publishPublicUpload(
   const ownerPhoto = clampStr(user.photoURL || '', 500, '');
   const nowMs = Date.now();
 
+  const visibility: NoteVisibility = input.visibility === 'private' ? 'private' : 'public';
+  const isPrivate = visibility === 'private';
+  const allowDownload = input.allowDownload !== false;
+  const rawContent = clampStr(input.content || '', 18000, '');
+  const rawDownloadURL = clampStr(input.downloadURL || '', 1200, '');
+  const rawFileName = clampStr(input.fileName || '', 160, '');
+  const rawPreviewThumb = clampStr(input.previewThumb || '', MAX_PREVIEW_THUMB_CHARS, '');
+  const hasBlob = Boolean(input.hasBlob);
+
   const item: PublicUploadItem = {
     id: uploadId,
     ownerId,
@@ -573,35 +672,41 @@ export async function publishPublicUpload(
     title: clampStr(input.title, 160, 'Untitled Study Upload'),
     subtitle: clampStr(input.subtitle || '', 220, ''),
     subject: clampStr(input.subject || 'General', 80, 'General'),
-    fileName: clampStr(input.fileName || '', 160, ''),
+    fileName: rawFileName,
     mimeType: clampStr(input.mimeType || '', 100, ''),
-    sizeBytes: clampNum(input.sizeBytes, 0, 104857600, 0),
+    sizeBytes: clampNum(input.sizeBytes, 0, MAX_SINGLE_UPLOAD_BYTES, 0),
     pages: clampNum(input.pages, 1, 5000, 1),
-    content: clampStr(input.content || '', 18000, ''),
-    downloadURL: clampStr(input.downloadURL || '', 1200, ''),
+    content: isPrivate ? '' : rawContent,
+    downloadURL: isPrivate ? '' : rawDownloadURL,
+    previewThumb: isPrivate ? '' : rawPreviewThumb,
+    hasBlob,
     isPublic: true,
+    visibility,
+    requiresCode: isPrivate,
+    allowDownload,
     createdAtMs: nowMs,
   };
 
-  const rtdbPayload = {
+  const uKey = sanitizeRtdbKey(ownerId);
+  const idKey = sanitizeRtdbKey(uploadId);
+
+  const rtdbCatalogPayload = {
     ...item,
     createdAt: rtdbServerTimestamp(),
   };
 
-  try {
-    const uKey = sanitizeRtdbKey(ownerId);
-    const idKey = sanitizeRtdbKey(uploadId);
-    await Promise.all([
-      rtdbSet(rtdbRef(rtdb, `publicUploads/${idKey}`), rtdbPayload),
-      rtdbSet(rtdbRef(rtdb, `userUploads/${uKey}/${idKey}`), rtdbPayload),
-    ]);
-  } catch (err) {
-    console.warn('RTDB public upload sync skipped:', err);
-  }
+  const writes: Promise<unknown>[] = [
+    rtdbSet(rtdbRef(rtdb, `publicUploads/${idKey}`), rtdbCatalogPayload).catch((err) => {
+      console.warn('RTDB public upload sync skipped:', err);
+    }),
+    rtdbSet(rtdbRef(rtdb, `userUploads/${uKey}/${idKey}`), rtdbCatalogPayload).catch((err) => {
+      console.warn('RTDB user upload sync skipped:', err);
+    }),
+  ];
 
   if (user.emailVerified) {
-    try {
-      await setDoc(doc(db, 'publicUploads', uploadId), {
+    writes.push(
+      setDoc(doc(db, 'publicUploads', uploadId), {
         id: item.id,
         ownerId: item.ownerId,
         ownerUsername: item.ownerUsername,
@@ -617,19 +722,342 @@ export async function publishPublicUpload(
         pages: item.pages,
         content: item.content,
         downloadURL: item.downloadURL,
+        previewThumb: item.previewThumb || '',
+        hasBlob: Boolean(item.hasBlob),
         isPublic: true,
+        visibility: item.visibility,
+        requiresCode: item.requiresCode,
+        allowDownload: item.allowDownload,
         createdAt: serverTimestamp(),
-      });
-    } catch (err) {
-      console.warn('Cloud public upload sync skipped:', err);
+      }).catch((err) => {
+        console.warn('Cloud public upload sync skipped:', err);
+      })
+    );
+  }
+
+  if (isPrivate) {
+    const ownerVaultRtdb = {
+      uploadId,
+      ownerId,
+      content: rawContent,
+      downloadURL: rawDownloadURL,
+      fileName: rawFileName,
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+
+    writes.push(
+      rtdbSet(rtdbRef(rtdb, `privateVaults/${uKey}/${idKey}`), ownerVaultRtdb).catch((err) => {
+        console.warn('RTDB private vault sync skipped:', err);
+      })
+    );
+
+    if (user.emailVerified) {
+      writes.push(
+        setDoc(doc(db, 'users', ownerId, 'privateVaults', uploadId), {
+          uploadId,
+          ownerId,
+          accessCode: '',
+          codeHash: '',
+          content: rawContent,
+          downloadURL: rawDownloadURL,
+          fileName: rawFileName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch((err) => {
+          console.warn('Cloud private vault sync skipped:', err);
+        })
+      );
     }
   }
 
+  await Promise.all(writes);
   return item;
 }
 
 /**
- * Deletes an uploaded item owned by the signed-in user.
+ * Allows the owner of an uploaded note/file to toggle whether other users may download it.
+ */
+export async function updateUploadDownloadPermission(
+  user: User,
+  uploadId: string,
+  allowDownload: boolean
+): Promise<boolean> {
+  const ownerId = sanitizeDocId(user.uid, 'user');
+  const safeUploadId = sanitizeDocId(uploadId, 'upload');
+  const uKey = sanitizeRtdbKey(ownerId);
+  const idKey = sanitizeRtdbKey(safeUploadId);
+  let updated = false;
+
+  const writes: Promise<unknown>[] = [
+    rtdbUpdate(rtdbRef(rtdb, `publicUploads/${idKey}`), { allowDownload })
+      .then(() => {
+        updated = true;
+      })
+      .catch((err) => console.warn('RTDB public upload permission update skipped:', err)),
+    rtdbUpdate(rtdbRef(rtdb, `userUploads/${uKey}/${idKey}`), { allowDownload })
+      .then(() => {
+        updated = true;
+      })
+      .catch((err) => console.warn('RTDB user upload permission update skipped:', err)),
+  ];
+
+  if (user.emailVerified) {
+    writes.push(
+      updateDoc(doc(db, 'publicUploads', safeUploadId), { allowDownload })
+        .then(() => {
+          updated = true;
+        })
+        .catch((err) => console.warn('Cloud upload permission update skipped:', err))
+    );
+  }
+
+  await Promise.all(writes);
+  return updated;
+}
+
+/**
+ * Loads the owner's own private vault (full content, download URL, file name).
+ */
+export async function fetchOwnerPrivateVault(
+  user: User,
+  uploadId: string
+): Promise<PrivateNoteVaultRecord | null> {
+  const ownerId = sanitizeDocId(user.uid, 'user');
+  const safeUploadId = sanitizeDocId(uploadId, 'upload');
+
+  if (user.emailVerified) {
+    try {
+      const snap = await getDoc(doc(db, 'users', ownerId, 'privateVaults', safeUploadId));
+      if (snap.exists()) {
+        const d = snap.data() as Record<string, unknown>;
+        return {
+          uploadId: safeUploadId,
+          ownerId,
+          content: clampStr(d.content, 18000, ''),
+          downloadURL: clampStr(d.downloadURL, 1200, ''),
+          fileName: clampStr(d.fileName, 160, ''),
+        };
+      }
+    } catch {
+      // fall through to RTDB
+    }
+  }
+
+  try {
+    const snap = await rtdbGet(
+      rtdbRef(rtdb, `privateVaults/${sanitizeRtdbKey(ownerId)}/${sanitizeRtdbKey(safeUploadId)}`)
+    );
+    if (snap.exists()) {
+      const d = snap.val() as Record<string, unknown> | null;
+      if (d) {
+        return {
+          uploadId: safeUploadId,
+          ownerId,
+          content: clampStr(d.content, 18000, ''),
+          downloadURL: clampStr(d.downloadURL, 1200, ''),
+          fileName: clampStr(d.fileName, 160, ''),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+const APPROVED_UPLOADS_STORAGE_PREFIX = 'focusx-approved-uploads:';
+
+export function readCachedApprovedUploadIds(uid: string): Set<string> {
+  if (!uid || typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(`${APPROVED_UPLOADS_STORAGE_PREFIX}${uid}`);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return new Set(parsed.filter((id): id is string => typeof id === 'string' && id.length > 0));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return new Set();
+}
+
+export function rememberApprovedUploadId(uid: string, uploadId: string): void {
+  if (!uid || !uploadId || typeof window === 'undefined') return;
+  try {
+    const set = readCachedApprovedUploadIds(uid);
+    set.add(uploadId);
+    window.localStorage.setItem(
+      `${APPROVED_UPLOADS_STORAGE_PREFIX}${uid}`,
+      JSON.stringify(Array.from(set))
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function syncCachedApprovedUploadIds(uid: string, approvedIds: Iterable<string>): Set<string> {
+  const merged = readCachedApprovedUploadIds(uid);
+  for (const id of approvedIds) {
+    if (id) merged.add(id);
+  }
+  if (uid && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(
+        `${APPROVED_UPLOADS_STORAGE_PREFIX}${uid}`,
+        JSON.stringify(Array.from(merged))
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return merged;
+}
+
+/**
+ * Fetches all private upload IDs for which the owner has approved this user's access.
+ * Checks Firestore accessRequests, RTDB accessRequestsByRequester, and RTDB approvedPrivateAccess.
+ */
+export async function fetchApprovedUploadIdsForUser(uid: string): Promise<Set<string>> {
+  const safeUid = sanitizeDocId(uid, 'user');
+  const uKey = sanitizeRtdbKey(safeUid);
+  const found = readCachedApprovedUploadIds(safeUid);
+
+  const [cloudSnap, rtdbReqsSnap, rtdbGrantsSnap] = await Promise.all([
+    getDocs(
+      query(collection(db, 'accessRequests'), where('requesterId', '==', safeUid), limit(80))
+    ).catch(() => null),
+    rtdbGet(rtdbRef(rtdb, `accessRequestsByRequester/${uKey}`)).catch(() => null),
+    rtdbGet(rtdbRef(rtdb, `approvedPrivateAccess/${uKey}`)).catch(() => null),
+  ]);
+
+  if (cloudSnap) {
+    cloudSnap.docs.forEach((d) => {
+      const data = d.data() as Record<string, unknown>;
+      if (data.status === 'approved' && typeof data.uploadId === 'string' && data.uploadId) {
+        found.add(data.uploadId);
+      }
+    });
+  }
+
+  if (rtdbReqsSnap && rtdbReqsSnap.exists()) {
+    const obj = rtdbReqsSnap.val() as Record<string, Record<string, unknown>> | null;
+    if (obj && typeof obj === 'object') {
+      Object.values(obj).forEach((val) => {
+        if (val && val.status === 'approved' && typeof val.uploadId === 'string' && val.uploadId) {
+          found.add(val.uploadId);
+        }
+      });
+    }
+  }
+
+  if (rtdbGrantsSnap && rtdbGrantsSnap.exists()) {
+    const obj = rtdbGrantsSnap.val() as Record<string, Record<string, unknown>> | null;
+    if (obj && typeof obj === 'object') {
+      Object.entries(obj).forEach(([key, val]) => {
+        if (val && typeof val.uploadId === 'string' && val.uploadId) {
+          found.add(val.uploadId);
+        } else if (key) {
+          found.add(key);
+        }
+      });
+    }
+  }
+
+  return syncCachedApprovedUploadIds(safeUid, found);
+}
+
+/**
+ * Loads a private upload's protected content for an approved requester (or its owner).
+ * No access codes are used — access is verified strictly by owner approval.
+ */
+export async function fetchApprovedPrivateUploadContent(
+  user: User,
+  upload: Pick<PublicUploadItem, 'id' | 'ownerId'>
+): Promise<UnlockedPrivatePayload> {
+  const viewerId = sanitizeDocId(user.uid, 'user');
+  const ownerId = sanitizeDocId(upload.ownerId, 'user');
+  const safeUploadId = sanitizeDocId(upload.id, 'upload');
+
+  if (viewerId === ownerId) {
+    const vault = await fetchOwnerPrivateVault(user, safeUploadId);
+    if (vault) {
+      return {
+        unlocked: true,
+        content: vault.content,
+        downloadURL: vault.downloadURL,
+        fileName: vault.fileName,
+      };
+    }
+    return { unlocked: true, content: '', downloadURL: '', fileName: '' };
+  }
+
+  // 1. Try approved Firestore read on owner's privateVaults (enforced server-side by accessRequests status == 'approved')
+  if (user.emailVerified) {
+    try {
+      const snap = await getDoc(doc(db, 'users', ownerId, 'privateVaults', safeUploadId));
+      if (snap.exists()) {
+        const d = snap.data() as Record<string, unknown>;
+        rememberApprovedUploadId(viewerId, safeUploadId);
+        return {
+          unlocked: true,
+          content: clampStr(d.content, 18000, ''),
+          downloadURL: clampStr(d.downloadURL, 1200, ''),
+          fileName: clampStr(d.fileName, 160, ''),
+        };
+      }
+    } catch {
+      // fall through to RTDB approved grant
+    }
+  }
+
+  // 2. Fallback to RTDB owner-granted payload
+  try {
+    const snap = await rtdbGet(
+      rtdbRef(
+        rtdb,
+        `approvedPrivateAccess/${sanitizeRtdbKey(viewerId)}/${sanitizeRtdbKey(safeUploadId)}`
+      )
+    );
+    if (snap.exists()) {
+      const d = snap.val() as Record<string, unknown> | null;
+      if (d) {
+        rememberApprovedUploadId(viewerId, safeUploadId);
+        return {
+          unlocked: true,
+          content: clampStr(d.content, 18000, ''),
+          downloadURL: clampStr(d.downloadURL, 1200, ''),
+          fileName: clampStr(d.fileName, 160, ''),
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // 3. Verify directly against accessRequests status (covers binary-only blob uploads where vault doc may be empty/absent)
+  try {
+    const req = await fetchSingleAccessRequest(safeUploadId, viewerId);
+    if (req?.status === 'approved') {
+      rememberApprovedUploadId(viewerId, safeUploadId);
+      return {
+        unlocked: true,
+        content: '',
+        downloadURL: '',
+        fileName: '',
+      };
+    }
+  } catch {
+    // ignore
+  }
+
+  return { unlocked: false, content: '', downloadURL: '', fileName: '' };
+}
+
+/**
+ * Deletes an uploaded item owned by the signed-in user (including its private vault).
  */
 export async function deletePublicUpload(user: User, uploadId: string): Promise<boolean> {
   const ownerId = sanitizeDocId(user.uid, 'user');
@@ -642,6 +1070,7 @@ export async function deletePublicUpload(user: User, uploadId: string): Promise<
     await Promise.all([
       rtdbRemove(rtdbRef(rtdb, `publicUploads/${idKey}`)),
       rtdbRemove(rtdbRef(rtdb, `userUploads/${uKey}/${idKey}`)),
+      rtdbRemove(rtdbRef(rtdb, `privateVaults/${uKey}/${idKey}`)),
     ]);
     removed = true;
   } catch (err) {
@@ -650,19 +1079,53 @@ export async function deletePublicUpload(user: User, uploadId: string): Promise<
 
   if (user.emailVerified) {
     try {
-      await deleteDoc(doc(db, 'publicUploads', safeUploadId));
+      await Promise.all([
+        deleteDoc(doc(db, 'publicUploads', safeUploadId)),
+        deleteDoc(doc(db, 'users', ownerId, 'privateVaults', safeUploadId)).catch(() => {}),
+        deleteDocumentBlobFromDatabase(safeUploadId).catch(() => {}),
+      ]);
       removed = true;
     } catch (err) {
       console.warn('Cloud upload delete skipped:', err);
     }
+  } else {
+    await deleteDocumentBlobFromDatabase(safeUploadId).catch(() => {});
   }
 
   return removed;
 }
 
 /**
+ * Fetches a single upload item by ID from Firestore or Realtime Database.
+ */
+export async function fetchUploadById(uploadId: string): Promise<PublicUploadItem | null> {
+  const safeId = sanitizeDocId(uploadId, 'upload');
+  try {
+    const snap = await getDoc(doc(db, 'publicUploads', safeId));
+    if (snap.exists()) {
+      const parsed = normalizeUploadDoc(snap.data() as Record<string, unknown>, safeId);
+      if (parsed) return parsed;
+    }
+  } catch {
+    // fallback to RTDB
+  }
+
+  try {
+    const snap = await rtdbGet(rtdbRef(rtdb, `publicUploads/${sanitizeRtdbKey(safeId)}`));
+    if (snap.exists()) {
+      const val = snap.val() as Record<string, unknown> | null;
+      if (val) return normalizeUploadDoc(val, safeId);
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+/**
  * Searches files, documents, notes, and handwriting sheets uploaded by FocusX users.
- * Always includes the uploader's @username and display name on every returned item.
+ * Always includes the uploader's @username and visibility (public vs private).
  */
 export async function searchCommunityUploads(
   rawQuery: string,
@@ -712,8 +1175,19 @@ export async function searchCommunityUploads(
 
   [...cloudItems, ...rtdbItems].forEach((item) => {
     const existing = merged.get(item.id);
-    if (!existing || (!existing.downloadURL && item.downloadURL)) {
-      merged.set(item.id, item);
+    if (
+      !existing ||
+      (!existing.previewThumb && item.previewThumb) ||
+      (!existing.hasBlob && item.hasBlob) ||
+      (!existing.downloadURL && item.downloadURL)
+    ) {
+      merged.set(item.id, {
+        ...(existing || item),
+        ...item,
+        previewThumb: item.previewThumb || existing?.previewThumb || '',
+        hasBlob: Boolean(item.hasBlob || existing?.hasBlob),
+        downloadURL: item.downloadURL || existing?.downloadURL || '',
+      });
     }
   });
 
@@ -732,7 +1206,7 @@ export async function searchCommunityUploads(
       const fileName = item.fileName.toLowerCase();
       const subject = item.subject.toLowerCase();
       const subtitle = item.subtitle.toLowerCase();
-      const content = item.content.toLowerCase();
+      const content = item.requiresCode ? '' : item.content.toLowerCase();
       const uname = item.ownerUsername.toLowerCase();
       const oname = item.ownerName.toLowerCase();
 
@@ -743,7 +1217,7 @@ export async function searchCommunityUploads(
       else if (subject.includes(cleaned)) score = 55;
       else if (subtitle.includes(cleaned)) score = 45;
       else if (uname.includes(cleaned) || oname.includes(cleaned)) score = 35;
-      else if (content.includes(cleaned)) score = 25;
+      else if (content && content.includes(cleaned)) score = 25;
 
       return { item, score };
     })
@@ -754,7 +1228,7 @@ export async function searchCommunityUploads(
 }
 
 /**
- * Fetches all public files, documents, notes, and handwriting sheets uploaded by a specific user
+ * Fetches all files, documents, notes, and handwriting sheets uploaded by a specific user
  * for display inside Profile > Uploads.
  */
 export async function fetchUserUploads(targetUid: string): Promise<PublicUploadItem[]> {
@@ -802,11 +1276,538 @@ export async function fetchUserUploads(targetUid: string): Promise<PublicUploadI
 
   [...cloudAll, ...rtdbDirect].forEach((item) => {
     const existing = merged.get(item.id);
-    if (!existing || (!existing.downloadURL && item.downloadURL)) {
-      merged.set(item.id, item);
+    if (
+      !existing ||
+      (!existing.previewThumb && item.previewThumb) ||
+      (!existing.hasBlob && item.hasBlob) ||
+      (!existing.downloadURL && item.downloadURL)
+    ) {
+      merged.set(item.id, {
+        ...(existing || item),
+        ...item,
+        previewThumb: item.previewThumb || existing?.previewThumb || '',
+        hasBlob: Boolean(item.hasBlob || existing?.hasBlob),
+        downloadURL: item.downloadURL || existing?.downloadURL || '',
+      });
     }
   });
 
   return Array.from(merged.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
 }
+
+// ============================================================================
+// Private Note Access Requests & Navbar Notifications
+// ============================================================================
+
+function normalizeAccessRequestDoc(
+  raw: Record<string, unknown>,
+  fallbackId?: string
+): NoteAccessRequest | null {
+  const id = typeof raw.id === 'string' && raw.id ? raw.id : fallbackId || '';
+  const uploadId = typeof raw.uploadId === 'string' ? raw.uploadId : '';
+  const ownerId = typeof raw.ownerId === 'string' ? raw.ownerId : '';
+  const requesterId = typeof raw.requesterId === 'string' ? raw.requesterId : '';
+  if (!id || !uploadId || !ownerId || !requesterId) return null;
+
+  const rawKind = typeof raw.uploadKind === 'string' ? raw.uploadKind : 'note';
+  const uploadKind: PublicUploadKind =
+    rawKind === 'document' || rawKind === 'file' || rawKind === 'handwriting' ? rawKind : 'note';
+
+  const rawStatus = typeof raw.status === 'string' ? raw.status : 'pending';
+  const status: AccessRequestStatus =
+    rawStatus === 'approved' || rawStatus === 'declined' ? rawStatus : 'pending';
+
+  const createdAtMs = extractTimestampMs(raw.createdAt, raw.createdAtMs);
+  const updatedAtMs = extractTimestampMs(raw.updatedAt, raw.updatedAtMs || createdAtMs);
+
+  return {
+    id,
+    uploadId,
+    uploadTitle: clampStr(raw.uploadTitle, 160, 'Private Study Note'),
+    uploadKind,
+    uploadSubject: clampStr(raw.uploadSubject, 80, 'Study'),
+    ownerId,
+    ownerUsername: clampStr(raw.ownerUsername, 24, ''),
+    ownerName: clampStr(raw.ownerName, 80, 'FocusX Scholar'),
+    ownerPhoto: clampStr(raw.ownerPhoto, 500, ''),
+    requesterId,
+    requesterUsername: clampStr(raw.requesterUsername, 24, ''),
+    requesterName: clampStr(raw.requesterName, 80, 'FocusX Scholar'),
+    requesterPhoto: clampStr(raw.requesterPhoto, 500, ''),
+    message: clampStr(raw.message, 200, ''),
+    status,
+    ownerRead: Boolean(raw.ownerRead),
+    requesterRead: raw.requesterRead !== false,
+    createdAtMs,
+    updatedAtMs,
+  };
+}
+
+/**
+ * Fetches an existing access request for a given private upload and requester.
+ */
+export async function fetchSingleAccessRequest(
+  uploadId: string,
+  requesterId: string
+): Promise<NoteAccessRequest | null> {
+  const safeUploadId = sanitizeDocId(uploadId, 'upload');
+  const safeRequesterId = sanitizeDocId(requesterId, 'user');
+  const requestId = `${safeUploadId}_${safeRequesterId}`;
+
+  try {
+    const snap = await getDoc(doc(db, 'accessRequests', requestId));
+    if (snap.exists()) {
+      const parsed = normalizeAccessRequestDoc(snap.data() as Record<string, unknown>, requestId);
+      if (parsed) return parsed;
+    }
+  } catch {
+    // fallback to RTDB
+  }
+
+  try {
+    const snap = await rtdbGet(
+      rtdbRef(
+        rtdb,
+        `accessRequestsByRequester/${sanitizeRtdbKey(safeRequesterId)}/${sanitizeRtdbKey(requestId)}`
+      )
+    );
+    if (snap.exists()) {
+      const val = snap.val() as Record<string, unknown> | null;
+      if (val) {
+        const parsed = normalizeAccessRequestDoc(val, requestId);
+        if (parsed) {
+          if (parsed.status === 'approved') {
+            rememberApprovedUploadId(safeRequesterId, safeUploadId);
+          }
+          return parsed;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  // Fallback: check direct RTDB approved grant node
+  try {
+    const grantSnap = await rtdbGet(
+      rtdbRef(
+        rtdb,
+        `approvedPrivateAccess/${sanitizeRtdbKey(safeRequesterId)}/${sanitizeRtdbKey(safeUploadId)}`
+      )
+    );
+    if (grantSnap.exists()) {
+      const grant = grantSnap.val() as Record<string, unknown> | null;
+      const nowMs = Date.now();
+      rememberApprovedUploadId(safeRequesterId, safeUploadId);
+      return {
+        id: requestId,
+        uploadId: safeUploadId,
+        uploadTitle: 'Private Study Note',
+        uploadKind: 'note',
+        uploadSubject: 'Study',
+        ownerId: typeof grant?.ownerId === 'string' ? grant.ownerId : '',
+        ownerUsername: '',
+        ownerName: 'FocusX Scholar',
+        ownerPhoto: '',
+        requesterId: safeRequesterId,
+        requesterUsername: '',
+        requesterName: 'FocusX Scholar',
+        requesterPhoto: '',
+        message: '',
+        status: 'approved',
+        ownerRead: true,
+        requesterRead: true,
+        createdAtMs: typeof grant?.grantedAtMs === 'number' ? grant.grantedAtMs : nowMs,
+        updatedAtMs: typeof grant?.grantedAtMs === 'number' ? grant.grantedAtMs : nowMs,
+      };
+    }
+  } catch {
+    // ignore
+  }
+
+  return null;
+}
+
+/**
+ * Sends a permission request to the owner of a private note asking for approval to open it.
+ */
+export async function requestPrivateNoteAccess(
+  requesterUser: User,
+  requesterPrefs: UserPreferences,
+  upload: PublicUploadItem,
+  rawMessage = ''
+): Promise<NoteAccessRequest | null> {
+  const requesterId = sanitizeDocId(requesterUser.uid, 'user');
+  const ownerId = sanitizeDocId(upload.ownerId, 'user');
+  const uploadId = sanitizeDocId(upload.id, 'upload');
+  if (!requesterId || !ownerId || requesterId === ownerId) return null;
+
+  // Never downgrade an already-approved access grant back to pending
+  const existing = await fetchSingleAccessRequest(uploadId, requesterId);
+  if (existing && existing.status === 'approved') {
+    rememberApprovedUploadId(requesterId, uploadId);
+    return existing;
+  }
+
+  const requestId = `${uploadId}_${requesterId}`;
+  const nowMs = Date.now();
+  const message = clampStr(rawMessage, 200, '');
+
+  const record: NoteAccessRequest = {
+    id: requestId,
+    uploadId,
+    uploadTitle: clampStr(upload.title, 160, 'Private Study Note'),
+    uploadKind: upload.kind,
+    uploadSubject: clampStr(upload.subject, 80, 'Study'),
+    ownerId,
+    ownerUsername: clampStr(upload.ownerUsername, 24, ''),
+    ownerName: clampStr(upload.ownerName, 80, 'FocusX Scholar'),
+    ownerPhoto: clampStr(upload.ownerPhoto, 500, ''),
+    requesterId,
+    requesterUsername: normalizeUsername(requesterPrefs.username || ''),
+    requesterName: clampStr(requesterPrefs.studentName || requesterUser.displayName, 80, 'FocusX Scholar'),
+    requesterPhoto: clampStr(requesterUser.photoURL || '', 500, ''),
+    message,
+    status: 'pending',
+    ownerRead: false,
+    requesterRead: true,
+    createdAtMs: nowMs,
+    updatedAtMs: nowMs,
+  };
+
+  const ownerKey = sanitizeRtdbKey(ownerId);
+  const reqUserKey = sanitizeRtdbKey(requesterId);
+  const reqKey = sanitizeRtdbKey(requestId);
+
+  const rtdbPayload = {
+    ...record,
+    sharedCode: '',
+    createdAt: rtdbServerTimestamp(),
+    updatedAt: rtdbServerTimestamp(),
+  };
+
+  const writes: Promise<unknown>[] = [
+    rtdbSet(rtdbRef(rtdb, `accessRequestsByOwner/${ownerKey}/${reqKey}`), rtdbPayload).catch(
+      (err) => console.warn('RTDB owner access request write skipped:', err)
+    ),
+    rtdbSet(rtdbRef(rtdb, `accessRequestsByRequester/${reqUserKey}/${reqKey}`), rtdbPayload).catch(
+      (err) => console.warn('RTDB requester access request write skipped:', err)
+    ),
+  ];
+
+  if (requesterUser.emailVerified) {
+    writes.push(
+      (async () => {
+        try {
+          const ref = doc(db, 'accessRequests', requestId);
+          const existingSnap = await getDoc(ref).catch(() => null);
+          if (existingSnap && existingSnap.exists()) {
+            const existingStatus = existingSnap.data()?.status;
+            if (existingStatus === 'declined') {
+              await updateDoc(ref, {
+                status: 'pending',
+                message,
+                sharedCode: '',
+                ownerRead: false,
+                requesterRead: true,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } else {
+            await setDoc(ref, {
+              id: record.id,
+              uploadId: record.uploadId,
+              uploadTitle: record.uploadTitle,
+              uploadKind: record.uploadKind,
+              uploadSubject: record.uploadSubject,
+              ownerId: record.ownerId,
+              ownerUsername: record.ownerUsername,
+              ownerName: record.ownerName,
+              ownerPhoto: record.ownerPhoto,
+              requesterId: record.requesterId,
+              requesterUsername: record.requesterUsername,
+              requesterName: record.requesterName,
+              requesterPhoto: record.requesterPhoto,
+              message: record.message,
+              status: 'pending',
+              sharedCode: '',
+              ownerRead: false,
+              requesterRead: true,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          console.warn('Cloud access request write skipped:', err);
+        }
+      })()
+    );
+  }
+
+  await Promise.all(writes);
+  return record;
+}
+
+/**
+ * Owner approves (grants direct permission to open the private note) or declines a request.
+ * No access codes are required or sent.
+ */
+export async function respondToAccessRequest(
+  ownerUser: User,
+  request: NoteAccessRequest,
+  decision: 'approved' | 'declined'
+): Promise<{ ok: boolean; reason?: string }> {
+  const ownerId = sanitizeDocId(ownerUser.uid, 'user');
+  if (ownerId !== request.ownerId) {
+    return { ok: false, reason: 'not-owner' };
+  }
+
+  const nowMs = Date.now();
+  const ownerKey = sanitizeRtdbKey(request.ownerId);
+  const reqUserKey = sanitizeRtdbKey(request.requesterId);
+  const reqKey = sanitizeRtdbKey(request.id);
+  const uploadKey = sanitizeRtdbKey(request.uploadId);
+
+  const rtdbPatch = {
+    status: decision,
+    sharedCode: '',
+    ownerRead: true,
+    requesterRead: false,
+    updatedAtMs: nowMs,
+    updatedAt: rtdbServerTimestamp(),
+  };
+
+  const writes: Promise<unknown>[] = [
+    rtdbUpdate(rtdbRef(rtdb, `accessRequestsByOwner/${ownerKey}/${reqKey}`), rtdbPatch).catch(
+      (err) => console.warn('RTDB owner response update skipped:', err)
+    ),
+    rtdbUpdate(rtdbRef(rtdb, `accessRequestsByRequester/${reqUserKey}/${reqKey}`), rtdbPatch).catch(
+      (err) => console.warn('RTDB requester response update skipped:', err)
+    ),
+  ];
+
+  if (decision === 'approved') {
+    const vault = await fetchOwnerPrivateVault(ownerUser, request.uploadId).catch(() => null);
+    writes.push(
+      rtdbSet(rtdbRef(rtdb, `approvedPrivateAccess/${reqUserKey}/${uploadKey}`), {
+        uploadId: request.uploadId,
+        ownerId: request.ownerId,
+        content: vault?.content || '',
+        downloadURL: vault?.downloadURL || '',
+        fileName: vault?.fileName || '',
+        grantedAtMs: nowMs,
+      }).catch((err) => console.warn('RTDB approved private access grant skipped:', err))
+    );
+  } else {
+    writes.push(
+      rtdbRemove(rtdbRef(rtdb, `approvedPrivateAccess/${reqUserKey}/${uploadKey}`)).catch(() => {})
+    );
+  }
+
+  if (ownerUser.emailVerified) {
+    writes.push(
+      updateDoc(doc(db, 'accessRequests', request.id), {
+        status: decision,
+        sharedCode: '',
+        ownerRead: true,
+        requesterRead: false,
+        updatedAt: serverTimestamp(),
+      }).catch((err) => {
+        console.warn('Cloud access request response skipped:', err);
+      })
+    );
+  }
+
+  await Promise.all(writes);
+  return { ok: true };
+}
+
+/**
+ * Marks unread access-request notifications as read for either owner or requester.
+ */
+export async function markAccessRequestsRead(
+  user: User,
+  items: NoteAccessRequest[],
+  role: 'owner' | 'requester'
+): Promise<void> {
+  const unread = items.filter((item) =>
+    role === 'owner' ? !item.ownerRead : !item.requesterRead
+  );
+  if (unread.length === 0) return;
+
+  const nowMs = Date.now();
+  const writes: Promise<unknown>[] = [];
+
+  unread.forEach((req) => {
+    const ownerKey = sanitizeRtdbKey(req.ownerId);
+    const reqUserKey = sanitizeRtdbKey(req.requesterId);
+    const reqKey = sanitizeRtdbKey(req.id);
+    const rtdbPatch =
+      role === 'owner'
+        ? { ownerRead: true, updatedAtMs: nowMs }
+        : { requesterRead: true, updatedAtMs: nowMs };
+
+    writes.push(
+      rtdbUpdate(rtdbRef(rtdb, `accessRequestsByOwner/${ownerKey}/${reqKey}`), rtdbPatch).catch(
+        () => {}
+      ),
+      rtdbUpdate(
+        rtdbRef(rtdb, `accessRequestsByRequester/${reqUserKey}/${reqKey}`),
+        rtdbPatch
+      ).catch(() => {})
+    );
+
+    if (user.emailVerified) {
+      writes.push(
+        updateDoc(
+          doc(db, 'accessRequests', req.id),
+          role === 'owner'
+            ? { ownerRead: true, updatedAt: serverTimestamp() }
+            : { requesterRead: true, updatedAt: serverTimestamp() }
+        ).catch(() => {})
+      );
+    }
+  });
+
+  await Promise.all(writes);
+}
+
+/**
+ * Subscribes in real time to both incoming code requests (for notes you own)
+ * and outgoing code requests / delivered codes (for private notes you requested).
+ */
+export function subscribeToAccessRequests(
+  uid: string,
+  onChange: (data: { incoming: NoteAccessRequest[]; outgoing: NoteAccessRequest[] }) => void
+): () => void {
+  const safeUid = sanitizeDocId(uid, 'user');
+  const uKey = sanitizeRtdbKey(safeUid);
+
+  const incomingCloud = new Map<string, NoteAccessRequest>();
+  const incomingRtdb = new Map<string, NoteAccessRequest>();
+  const outgoingCloud = new Map<string, NoteAccessRequest>();
+  const outgoingRtdb = new Map<string, NoteAccessRequest>();
+
+  const emit = () => {
+    const mergedIncoming = new Map<string, NoteAccessRequest>();
+    incomingRtdb.forEach((v, k) => mergedIncoming.set(k, v));
+    incomingCloud.forEach((v, k) => {
+      const prev = mergedIncoming.get(k);
+      if (!prev || v.updatedAtMs >= prev.updatedAtMs) mergedIncoming.set(k, v);
+    });
+
+    const mergedOutgoing = new Map<string, NoteAccessRequest>();
+    outgoingRtdb.forEach((v, k) => mergedOutgoing.set(k, v));
+    outgoingCloud.forEach((v, k) => {
+      const prev = mergedOutgoing.get(k);
+      if (!prev || v.updatedAtMs >= prev.updatedAtMs) mergedOutgoing.set(k, v);
+    });
+
+    onChange({
+      incoming: Array.from(mergedIncoming.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+      outgoing: Array.from(mergedOutgoing.values()).sort((a, b) => b.updatedAtMs - a.updatedAtMs),
+    });
+  };
+
+  let active = true;
+  const unsubs: Array<() => void> = [
+    () => {
+      active = false;
+    },
+  ];
+
+  // Hydrate access requests once from cloud documents via stateless REST (no WebChannel stream)
+  void (async () => {
+    try {
+      const [inSnap, outSnap] = await Promise.all([
+        getDocs(
+          query(collection(db, 'accessRequests'), where('ownerId', '==', safeUid), limit(40))
+        ).catch(() => null),
+        getDocs(
+          query(collection(db, 'accessRequests'), where('requesterId', '==', safeUid), limit(40))
+        ).catch(() => null),
+      ]);
+      if (!active) return;
+
+      if (inSnap) {
+        incomingCloud.clear();
+        inSnap.docs.forEach((d) => {
+          const parsed = normalizeAccessRequestDoc(d.data() as Record<string, unknown>, d.id);
+          if (parsed) incomingCloud.set(parsed.id, parsed);
+        });
+      }
+      if (outSnap) {
+        outgoingCloud.clear();
+        outSnap.docs.forEach((d) => {
+          const parsed = normalizeAccessRequestDoc(d.data() as Record<string, unknown>, d.id);
+          if (parsed) outgoingCloud.set(parsed.id, parsed);
+        });
+      }
+      emit();
+    } catch {
+      // ignore if unverified or offline; live RTDB listeners remain active
+    }
+  })();
+
+  try {
+    unsubs.push(
+      rtdbOnValue(
+        rtdbRef(rtdb, `accessRequestsByOwner/${uKey}`),
+        (snap) => {
+          if (!active) return;
+          incomingRtdb.clear();
+          if (snap.exists()) {
+            const obj = snap.val() as Record<string, Record<string, unknown>> | null;
+            if (obj && typeof obj === 'object') {
+              Object.entries(obj).forEach(([k, val]) => {
+                if (val && typeof val === 'object') {
+                  const parsed = normalizeAccessRequestDoc(val, k);
+                  if (parsed) incomingRtdb.set(parsed.id, parsed);
+                }
+              });
+            }
+          }
+          emit();
+        },
+        () => {}
+      )
+    );
+
+    unsubs.push(
+      rtdbOnValue(
+        rtdbRef(rtdb, `accessRequestsByRequester/${uKey}`),
+        (snap) => {
+          if (!active) return;
+          outgoingRtdb.clear();
+          if (snap.exists()) {
+            const obj = snap.val() as Record<string, Record<string, unknown>> | null;
+            if (obj && typeof obj === 'object') {
+              Object.entries(obj).forEach(([k, val]) => {
+                if (val && typeof val === 'object') {
+                  const parsed = normalizeAccessRequestDoc(val, k);
+                  if (parsed) outgoingRtdb.set(parsed.id, parsed);
+                }
+              });
+            }
+          }
+          emit();
+        },
+        () => {}
+      )
+    );
+  } catch {
+    // ignore RTDB listener error
+  }
+
+  return () => {
+    unsubs.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // ignore cleanup error
+      }
+    });
+  };
+}
+
 

@@ -1009,7 +1009,7 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
         playGameTone('correct', mutedRef.current);
         onUpdateScoresRef.current((prev) => ({
           ...prev,
-          stroopBestMs: Math.min(prev.stroopBestMs, elapsed),
+          stroopBestMs: prev.stroopBestMs > 0 ? Math.min(prev.stroopBestMs, elapsed) : elapsed,
         }));
       } else {
         setStroopScore((s) => Math.max(0, s - 1));
@@ -1326,29 +1326,46 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
   const radarData = [
     {
       metric: 'Maths',
-      score: Math.min(99, 72 + Math.round((scores.math24 + sprintBest) / 35) + Math.min(10, Math.round(sprintHighQpm * 0.4))),
+      score:
+        scores.math24 + sprintBest + sprintHighQpm === 0
+          ? 0
+          : Math.min(99, 25 + Math.round((scores.math24 + sprintBest) / 20) + Math.min(20, sprintHighQpm)),
     },
     {
       metric: 'Logic',
-      score: Math.min(99, 70 + (scores.logicSolved + sylSolved) * 2),
+      score:
+        scores.logicSolved + sylSolved === 0
+          ? 0
+          : Math.min(99, 25 + (scores.logicSolved + sylSolved) * 6),
     },
     {
       metric: 'Mind',
-      score: Math.min(
-        99,
-        Math.round(64 + scores.memoryBestLevel * 4 + (1000 - Math.min(900, scores.stroopBestMs)) / 40)
-      ),
+      score:
+        scores.memoryBestLevel === 0 && scores.stroopHigh === 0 && scores.stroopBestMs === 0
+          ? 0
+          : Math.min(
+              99,
+              Math.round(
+                20 +
+                  scores.memoryBestLevel * 8 +
+                  scores.stroopHigh * 2 +
+                  (scores.stroopBestMs > 0 ? Math.max(0, (1000 - Math.min(900, scores.stroopBestMs)) / 25) : 0)
+              )
+            ),
     },
     {
       metric: 'Ability',
-      score: Math.min(
-        99,
-        Math.round(
-          68 +
-            seqSolved * 3 +
-            (reactionBest > 0 ? Math.max(0, Math.round((420 - reactionBest) / 10)) : 8)
-        )
-      ),
+      score:
+        seqSolved === 0 && reactionBest === 0
+          ? 0
+          : Math.min(
+              99,
+              Math.round(
+                20 +
+                  seqSolved * 8 +
+                  (reactionBest > 0 ? Math.max(10, Math.round((500 - reactionBest) / 6)) : 0)
+              )
+            ),
     },
   ];
 
@@ -1357,15 +1374,17 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
       case 'mathSprint':
         return sprintBest > 0 ? `Best: ${sprintBest} pts · ${sprintHighQpm}/min` : '60s Mixed + − × ÷';
       case 'math24':
-        return `${scores.math24} pts · ${scores.math24Streak}x streak`;
+        return scores.math24 > 0 ? `${scores.math24} pts · ${scores.math24Streak}x streak` : 'Target Expression';
       case 'knights':
-        return `${scores.logicSolved} proofs solved`;
+        return scores.logicSolved > 0 ? `${scores.logicSolved} proofs solved` : 'Truth-Table Deduction';
       case 'syllogism':
-        return `${sylSolved} verified · ${SYLLOGISM_PUZZLES.length} cases`;
+        return sylSolved > 0 ? `${sylSolved} verified · ${SYLLOGISM_PUZZLES.length} cases` : `${SYLLOGISM_PUZZLES.length} cases`;
       case 'stroop':
-        return `Best: ${scores.stroopBestMs}ms · High ${scores.stroopHigh}`;
+        return scores.stroopBestMs > 0 || scores.stroopHigh > 0
+          ? `Best: ${scores.stroopBestMs > 0 ? `${scores.stroopBestMs}ms` : '—'} · High ${scores.stroopHigh}`
+          : '30s Attention Test';
       case 'memory':
-        return `Best Level ${scores.memoryBestLevel}`;
+        return scores.memoryBestLevel > 0 ? `Best Level ${scores.memoryBestLevel}` : '4×4 Spatial Sequence';
       case 'reaction':
         return reactionBest > 0 ? `Best Reflex: ${reactionBest}ms` : '5-Trial Reaction Index';
       case 'sequence':
@@ -3024,43 +3043,58 @@ export const BrainGamesSection: React.FC<BrainGamesSectionProps> = ({
           <section className="fx-card rounded-2xl p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-                Term Leaderboard
+                Personal Bests
               </h3>
-              <span className="text-xs font-mono text-[#8A7177]">W26</span>
+              <span className="text-xs font-mono text-[#006948] dark:text-[#6EE7B7] font-semibold tabular-nums">
+                {scores.totalPulse.toLocaleString()} pts
+              </span>
             </div>
             <div className="flex flex-col gap-2 text-xs">
               {[
-                { rank: 1, name: 'Elena V.', score: 2140, tone: 'emerald' as const },
-                { rank: 2, name: 'Julian K.', score: 1980, tone: 'sky' as const },
                 {
-                  rank: 3,
-                  name: 'Alex (You)',
-                  score: scores.totalPulse,
-                  tone: 'rose' as const,
-                  highlight: true,
+                  label: '60s Math Sprint',
+                  value: sprintBest > 0 ? `${sprintBest} pts` : 'Not played',
+                  tone: 'emerald' as const,
                 },
-                { rank: 4, name: 'Mira S.', score: 1390, tone: 'amber' as const },
-              ]
-                .sort((a, b) => b.score - a.score)
-                .map((row, idx) => (
-                  <div
-                    key={row.name}
-                    className={`p-2.5 rounded-xl flex items-center justify-between ${
-                      row.highlight
-                        ? 'bg-[#FFB9F9]/40 dark:bg-[#F56498]/20 font-semibold'
-                        : 'bg-[#FCF1F6] dark:bg-[#231E2B]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="font-mono font-bold text-[#8A7177] w-4">{idx + 1}</span>
-                      <ScholarAvatar name={row.name} size="sm" tone={row.tone} />
-                      <span className="text-[#1F1A1E] dark:text-[#F5EFF3]">{row.name}</span>
-                    </div>
-                    <span className="font-mono font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tabular-nums">
-                      {row.score.toLocaleString()}
+                {
+                  label: '24-Math Blitz',
+                  value: scores.math24 > 0 ? `${scores.math24} pts` : 'Not played',
+                  tone: 'rose' as const,
+                },
+                {
+                  label: 'Logic & Syllogisms',
+                  value:
+                    scores.logicSolved + sylSolved > 0
+                      ? `${scores.logicSolved + sylSolved} solved`
+                      : 'Not played',
+                  tone: 'sky' as const,
+                },
+                {
+                  label: 'Pattern Matrix',
+                  value: scores.memoryBestLevel > 0 ? `Level ${scores.memoryBestLevel}` : 'Not played',
+                  tone: 'amber' as const,
+                },
+                {
+                  label: 'Fastest Reflex',
+                  value: reactionBest > 0 ? `${reactionBest} ms` : 'Not played',
+                  tone: 'emerald' as const,
+                },
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  className="p-2.5 rounded-xl flex items-center justify-between bg-[#FCF1F6] dark:bg-[#231E2B]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <ScholarAvatar name={row.label} size="sm" tone={row.tone} />
+                    <span className="text-[#1F1A1E] dark:text-[#F5EFF3] font-medium truncate">
+                      {row.label}
                     </span>
                   </div>
-                ))}
+                  <span className="font-mono font-bold text-[#1F1A1E] dark:text-[#F5EFF3] tabular-nums shrink-0">
+                    {row.value}
+                  </span>
+                </div>
+              ))}
             </div>
           </section>
         </aside>

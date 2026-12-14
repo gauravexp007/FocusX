@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowLeft,
   BookOpen,
   Command,
   File,
@@ -8,6 +9,7 @@ import {
   Flame,
   Home,
   Loader2,
+  Lock,
   Menu,
   Moon,
   PenTool,
@@ -19,12 +21,14 @@ import {
 import { SectionId } from '../types';
 import {
   formatFileSize,
+  NoteAccessRequest,
   PublicUploadItem,
   PublicUserProfile,
   searchCommunityUploads,
   searchUsersByUsername,
 } from '../utils/socialService';
 import { ScholarAvatar } from './BookCoverArt';
+import { NotificationCenter } from './NotificationCenter';
 import { FLOW_EASE, FocusXMark, HoverRollText } from './MotionPrimitives';
 
 interface TopBarProps {
@@ -39,6 +43,8 @@ interface TopBarProps {
   onOpenStreak: () => void;
   onOpenCommandPalette: () => void;
   onGoHome: () => void;
+  canGoBack?: boolean;
+  onGoBack?: () => void;
   onOpenLanding?: () => void;
   globalSearch: string;
   onGlobalSearchChange: (q: string) => void;
@@ -51,6 +57,14 @@ interface TopBarProps {
   onOpenAuthModal?: (mode?: 'login' | 'signup') => void;
   onSelectUserProfile?: (uid: string) => void;
   onSelectCommunityUpload?: (item: PublicUploadItem) => void;
+  incomingRequests?: NoteAccessRequest[];
+  outgoingRequests?: NoteAccessRequest[];
+  onRespondAccessRequest?: (
+    request: NoteAccessRequest,
+    decision: 'approved' | 'declined'
+  ) => Promise<void>;
+  onMarkNotificationsRead?: () => void;
+  onOpenApprovedUpload?: (uploadId: string) => void;
 }
 
 const SECTION_TITLES: Record<SectionId, string> = {
@@ -84,6 +98,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenStreak,
   onOpenCommandPalette,
   onGoHome,
+  canGoBack,
+  onGoBack,
   onOpenLanding,
   globalSearch,
   onGlobalSearchChange,
@@ -96,6 +112,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAuthModal,
   onSelectUserProfile,
   onSelectCommunityUpload,
+  incomingRequests = [],
+  outgoingRequests = [],
+  onRespondAccessRequest,
+  onMarkNotificationsRead,
+  onOpenApprovedUpload,
 }) => {
   const [searchFocused, setSearchFocused] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -152,16 +173,16 @@ export const TopBar: React.FC<TopBarProps> = ({
   const showDropdown = searchFocused && globalSearch.trim().length > 0;
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-40 h-16 transform-gpu fx-workspace-glass transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
-      <div className="h-full w-full px-4 lg:px-6 flex items-center justify-between gap-4">
+    <header className="fixed top-0 left-0 right-0 z-40 h-14 sm:h-16 transform-gpu fx-workspace-glass transition-colors duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
+      <div className="h-full w-full px-2.5 sm:px-4 lg:px-6 flex items-center justify-between gap-2 sm:gap-3 lg:gap-4">
         {/* Zone 1: Menu + FocusX Emblem & Animated Breadcrumb */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 lg:gap-3 shrink-0 min-w-0">
           <motion.button
             type="button"
             whileTap={{ scale: 0.92 }}
             onClick={onToggleSidebar}
             aria-label="Toggle sidebar"
-            className="hidden lg:flex w-9 h-9 rounded-xl items-center justify-center text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#26212C] transition-colors cursor-pointer"
+            className="hidden lg:flex w-9 h-9 rounded-xl items-center justify-center text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#26212C] transition-colors cursor-pointer shrink-0"
           >
             <Menu className="w-5 h-5" />
           </motion.button>
@@ -170,7 +191,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             whileTap={{ scale: 0.92 }}
             onClick={onToggleMobileMenu}
             aria-label="Open navigation menu"
-            className="flex lg:hidden w-9 h-9 rounded-xl items-center justify-center text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#26212C] transition-colors cursor-pointer"
+            className="flex lg:hidden w-8 h-8 sm:w-9 sm:h-9 rounded-xl items-center justify-center text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#26212C] transition-colors cursor-pointer shrink-0"
           >
             <Menu className="w-5 h-5" />
           </motion.button>
@@ -178,19 +199,33 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onGoHome}
-            className="fx-logo-trigger group flex items-center gap-2.5 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3265B] rounded-lg"
+            className="fx-logo-trigger group flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3265B] rounded-lg"
           >
-            <FocusXMark className="w-7 h-7" />
-            <span className="fx-lemon text-base sm:text-lg font-bold tracking-wide text-[#1F1A1E] dark:text-[#F5EFF3]">
+            <FocusXMark className="w-6 h-6 sm:w-7 sm:h-7" />
+            <span className="fx-lemon text-sm sm:text-base lg:text-lg font-bold tracking-wide text-[#1F1A1E] dark:text-[#F5EFF3]">
               Focus<span className="text-[#006948] dark:text-[#6EE7B7]">X</span>
             </span>
           </button>
 
-          <span className="hidden sm:inline text-[#D2C2CD] dark:text-[#3A3344]" aria-hidden="true">
+          {canGoBack && onGoBack && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              onClick={onGoBack}
+              aria-label="Go back to previous view"
+              title="Back"
+              className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl text-xs font-semibold text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#26212C] border border-[#EAE0E5]/80 dark:border-[#342D3E] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Back</span>
+            </motion.button>
+          )}
+
+          <span className="hidden xl:inline text-[#D2C2CD] dark:text-[#3A3344]" aria-hidden="true">
             /
           </span>
 
-          <div className="hidden sm:flex items-center overflow-hidden h-6">
+          <div className="hidden xl:flex items-center overflow-hidden h-6">
             <AnimatePresence mode="wait" initial={false}>
               <motion.span
                 key={activeSection}
@@ -207,7 +242,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Zone 2: Unified Search for Users (@username), Notes, Files & Documents */}
-        <div ref={searchContainerRef} className="relative flex-1 max-w-md hidden md:flex items-center">
+        <div ref={searchContainerRef} className="relative flex-1 min-w-0 max-w-[280px] lg:max-w-sm xl:max-w-md hidden md:flex items-center">
           <div className="w-full flex items-center fx-neu-inset px-3.5 py-2 rounded-xl focus-within:ring-2 focus-within:ring-[#A3265B]/35 dark:focus-within:ring-[#F56498]/40 transition-all">
             <Search className="w-4 h-4 text-[#8A7177] dark:text-[#9D8F99] mr-2.5 shrink-0" />
             <input
@@ -252,6 +287,22 @@ export const TopBar: React.FC<TopBarProps> = ({
                 transition={{ duration: 0.18, ease: FLOW_EASE }}
                 className="absolute top-[calc(100%+8px)] left-0 right-0 z-50 rounded-2xl fx-card shadow-2xl border border-[#EAE0E5] dark:border-[#342D3E] overflow-hidden max-h-[420px] overflow-y-auto"
               >
+                <div className="px-3 py-2 border-b border-[#EAE0E5]/80 dark:border-[#342D3E] flex items-center justify-between gap-2 bg-[#FAF5F8]/70 dark:bg-[#1B1723]/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchFocused(false);
+                      onGlobalSearchChange('');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#2A2334] cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    Back
+                  </button>
+                  <span className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
+                    Search results
+                  </span>
+                </div>
                 {searching ? (
                   <div className="px-4 py-5 flex items-center justify-center gap-2 text-xs text-[#8A7177] dark:text-[#9D8F99]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#A3265B] dark:text-[#FFB1C6]" />
@@ -355,8 +406,16 @@ export const TopBar: React.FC<TopBarProps> = ({
                                   <KindIcon className="w-4 h-4" />
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                  <div className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
-                                    {item.title}
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                                      {item.title}
+                                    </span>
+                                    {item.requiresCode && (
+                                      <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#A3265B] dark:text-[#FFB1C6] shrink-0">
+                                        <Lock className="w-2.5 h-2.5" />
+                                        Private
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] truncate">
                                     {UPLOAD_KIND_LABEL[item.kind]}
@@ -391,7 +450,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* Zone 3: Landing Shortcut + Streak + Theme Switch + Focus CTA + Profile */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 lg:gap-2.5 shrink-0">
           {onOpenLanding && (
             <motion.button
               type="button"
@@ -399,10 +458,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenLanding}
               aria-label="Back to landing page"
               title="Back to Landing Page"
-              className="group inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl text-xs font-medium text-[#574146] hover:text-[#1F1A1E] hover:bg-white/60 dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="group hidden sm:inline-flex items-center gap-1.5 h-9 px-2.5 xl:px-3 rounded-xl text-xs font-medium text-[#574146] hover:text-[#1F1A1E] hover:bg-white/60 dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Home className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">
+              <span className="hidden xl:inline">
                 <HoverRollText text="Landing" />
               </span>
             </motion.button>
@@ -414,16 +473,16 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onOpenStreak}
             aria-label={`View monthly study streak (${streakDays} days)`}
             title={`Monthly Streak (${streakDays} days) — click to preview`}
-            className="relative w-9 h-9 rounded-xl flex items-center justify-center bg-gradient-to-br from-[#FFF7ED] to-[#FFE4E6] dark:from-[#331B12] dark:to-[#2E1624] border border-[#FDBA74]/60 dark:border-[#EA580C]/45 text-[#EA580C] dark:text-[#FBBF24] shadow-[0_2px_10px_-3px_rgba(234,88,12,0.45)] cursor-pointer shrink-0"
+            className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center bg-gradient-to-br from-[#FFF7ED] to-[#FFE4E6] dark:from-[#331B12] dark:to-[#2E1624] border border-[#FDBA74]/60 dark:border-[#EA580C]/45 text-[#EA580C] dark:text-[#FBBF24] shadow-[0_2px_10px_-3px_rgba(234,88,12,0.45)] cursor-pointer shrink-0"
           >
-            <Flame className="w-[19px] h-[19px] fill-[#F97316]/35 dark:fill-[#FBBF24]/35 fx-flame-inner" />
+            <Flame className="w-[17px] h-[17px] sm:w-[19px] sm:h-[19px] fill-[#F97316]/35 dark:fill-[#FBBF24]/35 fx-flame-inner" />
           </motion.button>
 
           <button
             type="button"
             onClick={onOpenCommandPalette}
             aria-label="Open quick command palette"
-            className="flex md:hidden w-9 h-9 rounded-xl items-center justify-center text-[#574146] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:bg-[#26212C] transition-colors cursor-pointer"
+            className="flex md:hidden w-8 h-8 sm:w-9 sm:h-9 rounded-xl items-center justify-center text-[#574146] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:bg-[#26212C] transition-colors cursor-pointer shrink-0"
           >
             <Search className="w-4 h-4" />
           </button>
@@ -434,7 +493,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onToggleTheme}
             aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
             title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="w-9 h-9 rounded-xl flex items-center justify-center text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#26212C] transition-colors cursor-pointer overflow-hidden"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center text-[#574146] hover:text-[#1F1A1E] hover:bg-[#F3E7EE] dark:text-[#C4B7C1] dark:hover:text-[#F5EFF3] dark:hover:bg-[#26212C] transition-colors cursor-pointer overflow-hidden shrink-0"
           >
             <AnimatePresence mode="wait" initial={false}>
               <motion.span
@@ -445,20 +504,34 @@ export const TopBar: React.FC<TopBarProps> = ({
                 transition={{ duration: 0.24, ease: FLOW_EASE }}
                 className="flex items-center justify-center"
               >
-                {isDark ? <Sun className="w-[18px] h-[18px] text-amber-300" /> : <Moon className="w-[18px] h-[18px]" />}
+                {isDark ? <Sun className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px] text-amber-300" /> : <Moon className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]" />}
               </motion.span>
             </AnimatePresence>
           </motion.button>
+
+          {isAuthenticated && onRespondAccessRequest && onMarkNotificationsRead && onOpenApprovedUpload && (
+            <NotificationCenter
+              incoming={incomingRequests}
+              outgoing={outgoingRequests}
+              onRespond={onRespondAccessRequest}
+              onMarkAllRead={onMarkNotificationsRead}
+              onOpenApprovedNote={onOpenApprovedUpload}
+              onViewUserProfile={onSelectUserProfile}
+            />
+          )}
 
           <motion.button
             type="button"
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.96 }}
             onClick={onQuickFocus}
-            className="group flex items-center gap-1.5 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] text-xs font-semibold px-3.5 py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+            className="group flex items-center gap-1.5 bg-[#FFB9F9] hover:bg-[#F8A2F0] text-[#3B1837] dark:bg-[#F56498] dark:hover:bg-[#FF7AA9] dark:text-[#1A0814] text-[11px] sm:text-xs font-semibold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
           >
-            <Timer className="w-4 h-4 shrink-0" />
-            <span className="tabular-nums">
+            <Timer className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="tabular-nums sm:hidden">
+              {timerRunning ? timerFormatted : 'Focus'}
+            </span>
+            <span className="tabular-nums hidden sm:inline">
               {timerRunning ? `Focus · ${timerFormatted}` : <HoverRollText text="Start Focus" />}
             </span>
           </motion.button>
@@ -468,31 +541,33 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               whileTap={{ scale: 0.95 }}
               onClick={() => onOpenAuthModal('login')}
-              className="hidden sm:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold bg-white/85 hover:bg-white dark:bg-[#25202D] dark:hover:bg-[#2F2839] border border-[#EAE0E5] dark:border-[#342D3E] text-[#1F1A1E] dark:text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-semibold bg-white/85 hover:bg-white dark:bg-[#25202D] dark:hover:bg-[#2F2839] border border-[#EAE0E5] dark:border-[#342D3E] text-[#1F1A1E] dark:text-[#F5EFF3] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               Sign In
             </motion.button>
           )}
 
-          <motion.button
-            type="button"
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={onOpenProfile}
-            aria-label="Open profile and preferences"
-            className="rounded-full ring-2 ring-transparent hover:ring-[#F56498]/50 transition-all cursor-pointer shrink-0 overflow-hidden"
-          >
-            {userPhotoURL ? (
-              <img
-                src={userPhotoURL}
-                alt={studentName}
-                referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-full object-cover"
-              />
-            ) : (
-              <ScholarAvatar name={studentName} size="md" tone="rose" />
-            )}
-          </motion.button>
+          {isAuthenticated && (
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.95 }}
+              onClick={onOpenProfile}
+              aria-label="Open profile and preferences"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full ring-2 ring-transparent hover:ring-[#F56498]/50 transition-all cursor-pointer shrink-0 overflow-hidden flex items-center justify-center"
+            >
+              {userPhotoURL ? (
+                <img
+                  src={userPhotoURL}
+                  alt={studentName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              ) : (
+                <ScholarAvatar name={studentName} size="md" tone="rose" />
+              )}
+            </motion.button>
+          )}
         </div>
       </div>
     </header>

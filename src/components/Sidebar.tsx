@@ -26,6 +26,7 @@ interface SidebarProps {
   preferences: UserPreferences;
   pendingTaskCount: number;
   timerRunning: boolean;
+  isAuthenticated?: boolean;
 }
 
 const NAV_ITEMS: Array<{
@@ -53,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   preferences,
   pendingTaskCount,
   timerRunning,
+  isAuthenticated = false,
 }) => {
   const termPct = Math.min(100, Math.round((preferences.termWeek / preferences.termTotalWeeks) * 100));
 
@@ -156,25 +158,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
 
         <div className="flex flex-col gap-1">
-          <motion.button
-            type="button"
-            whileTap={{ scale: 0.98 }}
-            onClick={() => {
-              onSelectSection('profile');
-              onCloseMobile();
-            }}
-            title={isCompact ? 'Profile & Preferences' : undefined}
-            className={`flex items-center ${
-              isCompact ? 'justify-center px-2' : 'gap-2.5 px-3.5'
-            } py-2.5 rounded-xl text-sm transition-colors cursor-pointer whitespace-nowrap ${
-              activeSection === 'profile'
-                ? 'bg-[#F3E7EE] text-[#1F1A1E] font-semibold dark:bg-[#2A2432] dark:text-[#F5EFF3]'
-                : 'text-[#574146] hover:bg-[#F3E7EE] hover:text-[#1F1A1E] dark:text-[#B5A8B2] dark:hover:bg-[#26212C] dark:hover:text-[#F5EFF3]'
-            }`}
-          >
-            <SlidersHorizontal className="w-4 h-4 shrink-0" />
-            {!isCompact && <span>Preferences</span>}
-          </motion.button>
+          {isAuthenticated && (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.98 }}
+              onClick={() => {
+                onSelectSection('profile');
+                onCloseMobile();
+              }}
+              title={isCompact ? 'Profile & Preferences' : undefined}
+              className={`flex items-center ${
+                isCompact ? 'justify-center px-2' : 'gap-2.5 px-3.5'
+              } py-2.5 rounded-xl text-sm transition-colors cursor-pointer whitespace-nowrap ${
+                activeSection === 'profile'
+                  ? 'bg-[#F3E7EE] text-[#1F1A1E] font-semibold dark:bg-[#2A2432] dark:text-[#F5EFF3]'
+                  : 'text-[#574146] hover:bg-[#F3E7EE] hover:text-[#1F1A1E] dark:text-[#B5A8B2] dark:hover:bg-[#26212C] dark:hover:text-[#F5EFF3]'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4 shrink-0" />
+              {!isCompact && <span>Profile &amp; Settings</span>}
+            </motion.button>
+          )}
 
           {onOpenLanding && (
             <motion.button

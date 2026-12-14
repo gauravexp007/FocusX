@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowLeft,
   ArrowRight,
   BarChart3,
   BookOpen,
@@ -236,29 +238,39 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, items, selectedIndex, onClose]);
 
-  return (
+  const paletteModal = (
     <AnimatePresence>
       {open && (
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
+          transition={{ duration: 0.2 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-sm overflow-y-auto overscroll-contain flex items-start justify-center pt-[8vh] sm:pt-[12vh] pb-6 px-3 sm:px-4"
+          data-lenis-prevent
+          className="fixed inset-0 z-[90] bg-black/48 backdrop-blur-sm overflow-y-auto overscroll-contain flex items-center justify-center p-3 sm:p-5"
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: -12 }}
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: -8 }}
+            exit={{ opacity: 0, scale: 0.97, y: 8 }}
             transition={FLOW_SPRING}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[82dvh] bg-white dark:bg-[#1A1622] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
+            className="w-full max-w-lg max-h-[78dvh] bg-white dark:bg-[#1A1622] border border-[#EAE0E5] dark:border-[#322C3C] rounded-2xl shadow-2xl overflow-hidden flex flex-col"
             role="dialog"
             aria-label="FocusX Command Palette"
           >
             {/* Search Input */}
-            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#F0E5EB] dark:border-[#2C2636]">
+            <div className="flex items-center gap-2.5 px-3.5 py-3 border-b border-[#F0E5EB] dark:border-[#2C2636]">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Go back"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[#574146] hover:text-[#1F1A1E] bg-[#FCF1F6] hover:bg-[#F3E2EC] dark:text-[#C4B7C1] dark:hover:text-white dark:bg-[#262130] dark:hover:bg-[#332B40] cursor-pointer shrink-0 transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back</span>
+              </button>
               <Search className="w-4 h-4 text-[#A3265B] dark:text-[#FFB1C6] shrink-0" />
               <input
                 ref={inputRef}
@@ -346,4 +358,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(paletteModal, document.body);
 };

@@ -9,6 +9,7 @@ interface SharedNotePayload {
   i: string; // institution
   c: string; // content
   v: StudyNote['previewVariant'];
+  d?: boolean; // allowDownload
 }
 
 function toBase64Url(str: string): string {
@@ -49,6 +50,7 @@ export function buildShareableNoteUrl(note: StudyNote): string {
     i: note.institution.slice(0, 60),
     v: note.previewVariant,
     c: note.content.slice(0, 6000),
+    d: note.allowDownload !== false,
   };
 
   try {
@@ -91,6 +93,7 @@ export function parseSharedNoteFromUrl(): { sharedNote?: StudyNote; noteId?: str
           updatedAt: 'Shared link',
           previewVariant: parsed.v || 'chem',
           content: parsed.c,
+          allowDownload: parsed.d !== false,
         };
         return { sharedNote: shared };
       }

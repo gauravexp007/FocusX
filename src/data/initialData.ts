@@ -10,603 +10,141 @@ import {
 } from '../types';
 
 export const INITIAL_PREFERENCES: UserPreferences = {
-  studentName: 'Alex Vance',
+  studentName: '',
   username: '',
-  handle: '@alex_scholar',
+  handle: '',
   phoneNumber: '',
   showPhonePublicly: false,
-  bio: 'Focused on deep study sessions, organized reading notes, and steady daily progress.',
-  institution: "Stanford '26",
-  major: 'Cognitive Science & Neurobiology',
+  bio: '',
+  institution: '',
+  major: '',
   location: '',
   website: '',
-  studyInterests: 'Deep Focus, Cognitive Science, Reading',
-  termLabel: 'W26',
-  termWeek: 9,
-  termTotalWeeks: 14,
-  dailyGoalHours: 5.0,
+  studyInterests: '',
+  termLabel: '',
+  termWeek: 1,
+  termTotalWeeks: 12,
+  dailyGoalHours: 4.0,
   defaultFocusMinutes: 25,
   defaultBreakMinutes: 5,
-  readingGoalBooks: 24,
+  readingGoalBooks: 12,
   autoSyncOcr: true,
   weeklyDigest: true,
   publicDossier: true,
 };
 
-export const INITIAL_TASKS: AcademicTask[] = [
-  {
-    id: 'task-1',
-    title: 'Synthesis Paper Draft: Executive Function',
-    subject: 'Cognitive Psych',
-    dueDate: '2026-11-25',
-    dueLabel: 'In 2 days · 16:00',
-    priority: 'high',
-    status: 'in-progress',
-    estimatedBlocks: 3,
-    completedBlocks: 2,
-    notes: '2,500 words — finalize prefrontal cortex citations and conclusion.',
-  },
-  {
-    id: 'task-2',
-    title: 'Midterm Exam Prep: Reaction Mechanisms',
-    subject: 'Organic Chemistry',
-    dueDate: '2026-11-28',
-    dueLabel: 'Next Monday · Hall 304',
-    priority: 'high',
-    status: 'todo',
-    estimatedBlocks: 4,
-    completedBlocks: 1,
-    notes: 'Review Aldol condensations, Diels-Alder stereochemistry, and Grignard pathways.',
-  },
-  {
-    id: 'task-3',
-    title: 'Problem Set #4: Eigenvalues & Eigenvectors',
-    subject: 'Linear Algebra',
-    dueDate: '2026-11-29',
-    dueLabel: 'In 6 days · Portal',
-    priority: 'medium',
-    status: 'todo',
-    estimatedBlocks: 2,
-    completedBlocks: 0,
-    notes: 'Focus on diagonalization proofs and spectral theorem exercises.',
-  },
-  {
-    id: 'task-4',
-    title: 'Submit Organic Chem Pre-Lab Notes',
-    subject: 'Organic Chemistry',
-    dueDate: '2026-11-23',
-    dueLabel: 'Today · 17:00',
-    priority: 'high',
-    status: 'todo',
-    estimatedBlocks: 1,
-    completedBlocks: 0,
-    notes: 'Drop box in Hall 304 before evening lab.',
-  },
-  {
-    id: 'task-5',
-    title: 'Spaced Repetition Flashcards Review',
-    subject: 'Neurobiology',
-    dueDate: '2026-11-23',
-    dueLabel: 'Today · 21:30',
-    priority: 'low',
-    status: 'todo',
-    estimatedBlocks: 1,
-    completedBlocks: 0,
-    notes: '15-minute evening deck on synaptic vesicle fusion & SNARE proteins.',
-  },
-  {
-    id: 'task-6',
-    title: 'Aliphatic Reaction Mechanisms Summary',
-    subject: 'Organic Chemistry',
-    dueDate: '2026-11-23',
-    dueLabel: 'Completed 10:00',
-    priority: 'medium',
-    status: 'done',
-    estimatedBlocks: 2,
-    completedBlocks: 2,
-  },
-  {
-    id: 'task-7',
-    title: 'Cournot Duopoly Equilibrium Graphing',
-    subject: 'Microeconomics',
-    dueDate: '2026-11-23',
-    dueLabel: 'Completed 11:30',
-    priority: 'medium',
-    status: 'done',
-    estimatedBlocks: 1,
-    completedBlocks: 1,
-  },
-];
+export const INITIAL_TASKS: AcademicTask[] = [];
 
-export const INITIAL_BOOKS: BookItem[] = [
-  {
-    id: 'book-1',
-    title: 'Thinking, Fast and Slow',
-    author: 'Daniel Kahneman',
-    category: 'Cognitive Science',
-    shelf: 'reading',
-    currentPage: 324,
-    totalPages: 499,
-    activeChapterPages: 50,
-    coverVariant: 'kahneman',
-    ribbonColor: 'crimson',
-    bookmarkedPages: [287, 324],
-    rating: 5,
-    lastRead: 'Today, 08:40',
-  },
-  {
-    id: 'book-2',
-    title: 'Designing Data-Intensive Applications',
-    author: 'Martin Kleppmann',
-    category: 'Computer Science',
-    shelf: 'reading',
-    currentPage: 180,
-    totalPages: 616,
-    activeChapterPages: 45,
-    coverVariant: 'kleppmann',
-    ribbonColor: 'gold',
-    bookmarkedPages: [154, 180],
-    rating: 5,
-    lastRead: 'Yesterday',
-  },
-  {
-    id: 'book-3',
-    title: 'Deep Work',
-    author: 'Cal Newport',
-    category: 'Productivity',
-    shelf: 'reading',
-    currentPage: 210,
-    totalPages: 296,
-    activeChapterPages: 32,
-    coverVariant: 'newport',
-    ribbonColor: 'emerald',
-    bookmarkedPages: [78, 210],
-    rating: 4,
-    lastRead: '2 days ago',
-  },
-  {
-    id: 'book-4',
-    title: 'Principles of Neural Science',
-    author: 'Eric R. Kandel',
-    category: 'Neurobiology',
-    shelf: 'textbook',
-    currentPage: 412,
-    totalPages: 1180,
-    activeChapterPages: 64,
-    coverVariant: 'neuro',
-    ribbonColor: 'plum',
-    bookmarkedPages: [412],
-    lastRead: '3 days ago',
-  },
-  {
-    id: 'book-5',
-    title: 'Introduction to Algorithms (CLRS)',
-    author: 'Cormen, Leiserson, Rivest, Stein',
-    category: 'Algorithms',
-    shelf: 'textbook',
-    currentPage: 310,
-    totalPages: 1292,
-    activeChapterPages: 48,
-    coverVariant: 'algorithms',
-    ribbonColor: 'royal',
-    bookmarkedPages: [310],
-    lastRead: 'Last week',
-  },
-  {
-    id: 'book-6',
-    title: 'The Design of Everyday Things',
-    author: 'Don Norman',
-    category: 'Cognitive Design',
-    shelf: 'finished',
-    currentPage: 368,
-    totalPages: 368,
-    activeChapterPages: 0,
-    coverVariant: 'design',
-    ribbonColor: 'gold',
-    bookmarkedPages: [368],
-    rating: 5,
-    lastRead: 'Nov 12',
-  },
-  {
-    id: 'book-7',
-    title: 'Atomic Habits',
-    author: 'James Clear',
-    category: 'Behavioral Psych',
-    shelf: 'finished',
-    currentPage: 320,
-    totalPages: 320,
-    activeChapterPages: 0,
-    coverVariant: 'atomic',
-    ribbonColor: 'crimson',
-    bookmarkedPages: [320],
-    rating: 5,
-    lastRead: 'Oct 28',
-  },
-  {
-    id: 'book-8',
-    title: 'Macroeconomics: Theory & Policy',
-    author: 'N. Gregory Mankiw',
-    category: 'Economics',
-    shelf: 'want',
-    currentPage: 1,
-    totalPages: 580,
-    activeChapterPages: 30,
-    coverVariant: 'macro',
-    ribbonColor: 'emerald',
-    lastRead: 'Queued',
-  },
-];
+export const LEGACY_DEMO_TASK_IDS = new Set([
+  'task-1',
+  'task-2',
+  'task-3',
+  'task-4',
+  'task-5',
+  'task-6',
+  'task-7',
+]);
 
-export const INITIAL_HIGHLIGHTS: BookHighlight[] = [
-  {
-    id: 'hl-1',
-    bookTitle: 'Thinking, Fast and Slow',
-    page: 287,
-    quote: 'Nothing in life is as important as you think it is, while you are thinking about it.',
-    note: 'Focusing illusion — directly connects to Psych 204 seminar.',
-    createdAt: 'Today',
-  },
-  {
-    id: 'hl-2',
-    bookTitle: 'Designing Data-Intensive Applications',
-    page: 154,
-    quote: 'Reliability means continuing to work correctly, even when adversity arises.',
-    note: 'Core distinction between faults and failures.',
-    createdAt: 'Yesterday',
-  },
-  {
-    id: 'hl-3',
-    bookTitle: 'Deep Work',
-    page: 78,
-    quote: "If you don't produce, you won't thrive—no matter how skilled or talented you are.",
-    createdAt: '3 days ago',
-  },
-];
+export const INITIAL_BOOKS: BookItem[] = [];
 
-export const INITIAL_NOTES: StudyNote[] = [
-  {
-    id: 'note-1',
-    title: 'Organic Chemistry II Reaction Mechanisms',
-    subtitle: 'Aldol condensations, Diels-Alder stereochemistry, and Grignard pathways.',
-    field: 'STEM',
-    format: 'Cornell Format',
-    pages: 34,
-    author: 'Elena V.',
-    institution: 'Stanford',
-    rating: 4.9,
-    ratingCount: 1240,
-    downloads: 4820,
-    upvotes: 1214,
-    saved: true,
-    collection: 'Biochem Midterm II',
-    updatedAt: 'Updated 2d ago',
-    previewVariant: 'chem',
-    content: `# Organic Chemistry II: Carbonyl & Pericyclic Mechanisms
-Course: CHEM-131 | Verified Peer Guide
+export const LEGACY_DEMO_BOOK_IDS = new Set([
+  'book-1',
+  'book-2',
+  'book-3',
+  'book-4',
+  'book-5',
+  'book-6',
+  'book-7',
+  'book-8',
+]);
 
-1. Aldol Condensation
-- Enolate nucleophile attacks electrophilic carbonyl carbon.
-- Forms beta-hydroxy aldehyde/ketone; heat drives E1cb dehydration to alpha,beta-unsaturated carbonyl.
-- Key rule: kinetic enolate forms with LDA at -78°C; thermodynamic enolate forms with NaOEt at 25°C.
+export const INITIAL_HIGHLIGHTS: BookHighlight[] = [];
 
-2. Diels-Alder [4+2] Cycloaddition
-- Concerted pericyclic reaction between conjugated diene (s-cis) and dienophile.
-- Electron-donating groups (EDG) activate diene; electron-withdrawing groups (EWG) activate dienophile.
-- Endo rule: secondary orbital overlap favors the endo transition state kinetically.
+export const LEGACY_DEMO_HIGHLIGHT_IDS = new Set(['hl-1', 'hl-2', 'hl-3']);
 
-3. Grignard Reagents (R-MgBr)
-- Strongly basic & nucleophilic; strictly anhydrous ether/THF required.
-- Reacts with aldehydes -> 2° alcohol, ketones -> 3° alcohol, esters -> 3° alcohol (2 equiv).`,
-  },
-  {
-    id: 'note-2',
-    title: 'Algorithms & Time Complexity (Big-O)',
-    subtitle: 'Space-time matrix for dynamic programming, sorting, and binary heaps.',
-    field: 'Computer Science',
-    format: 'Quick Ref',
-    pages: 4,
-    author: 'Marcus C.',
-    institution: 'UC Berkeley',
-    rating: 5.0,
-    ratingCount: 2410,
-    downloads: 9140,
-    upvotes: 2408,
-    saved: true,
-    collection: 'Algorithm Interviews',
-    updatedAt: 'Updated 12m ago',
-    previewVariant: 'algo',
-    content: `# Algorithms & Asymptotic Complexity Reference
-Course: CS-161 | Quick Reference Sheet
+export const INITIAL_NOTES: StudyNote[] = [];
 
-1. Master Theorem: T(n) = aT(n/b) + f(n)
-- Compare f(n) against n^(log_b a).
-- Case 1 (Leaf heavy): T(n) = Theta(n^(log_b a)).
-- Case 2 (Balanced): T(n) = Theta(n^(log_b a) * log n).
-- Case 3 (Root heavy): T(n) = Theta(f(n)).
+export const LEGACY_DEMO_NOTE_IDS = new Set([
+  'note-1',
+  'note-2',
+  'note-3',
+  'note-4',
+  'note-5',
+  'note-6',
+]);
 
-2. Graph Traversal & Shortest Paths
-- BFS / DFS: O(V + E) time, O(V) space.
-- Dijkstra (Binary Heap): O((V + E) log V) — non-negative weights only.
-- Bellman-Ford: O(VE) — detects negative cycles.
+export const INITIAL_FOCUS_LOGS: FocusSessionLog[] = [];
 
-3. Dynamic Programming Checklist
-- Identify optimal substructure and overlapping subproblems.
-- Define state table explicitly, confirm base cases, and verify transition order.`,
-  },
-  {
-    id: 'note-3',
-    title: 'Cellular Respiration & Krebs Cycle',
-    subtitle: 'Visual schematic of mitochondrial proton gradient and electron transport.',
-    field: 'Medicine & Bio',
-    format: 'Mind Map',
-    pages: 12,
-    author: 'Amina M.',
-    institution: 'Johns Hopkins',
-    rating: 4.8,
-    ratingCount: 890,
-    downloads: 3120,
-    upvotes: 892,
-    saved: true,
-    collection: 'Biochem Midterm II',
-    updatedAt: 'Updated 5h ago',
-    previewVariant: 'bio',
-    content: `# Cellular Respiration & Oxidative Phosphorylation
-Course: BIO-204 | Metabolic Pathway Summary
+export const LEGACY_DEMO_FOCUS_LOG_IDS = new Set([
+  'f-1',
+  'f-2',
+  'f-3',
+  'f-4',
+  'f-5',
+  'f-6',
+  'f-7',
+  'f-8',
+  'f-9',
+]);
 
-1. Glycolysis (Cytosol)
-- Glucose (6C) -> 2 Pyruvate (3C) + 2 Net ATP + 2 NADH.
-- Rate-limiting enzyme: Phosphofructokinase-1 (PFK-1), inhibited by ATP & citrate, activated by AMP & F-2,6-BP.
+export const DEFAULT_HANDWRITING_TEXT = '';
 
-2. Citric Acid / Krebs Cycle (Mitochondrial Matrix)
-- Per glucose (2 Acetyl-CoA): 6 NADH, 2 FADH2, 2 GTP, 4 CO2.
-- Key regulated steps: Citrate synthase, Isocitrate dehydrogenase, alpha-Ketoglutarate dehydrogenase.
+export const INITIAL_ARTIFACTS: HandwritingArtifact[] = [];
 
-3. Electron Transport Chain (Inner Membrane)
-- Complexes I, III, IV pump H+ into intermembrane space, building electrochemical gradient.
-- ATP Synthase (Complex V) harnesses proton motive force -> ~30-32 ATP total per glucose.`,
-  },
-  {
-    id: 'note-4',
-    title: 'Macroeconomics Formulas & Graph Analysis',
-    subtitle: 'IS-LM curve shifts, Taylor Rule derivation, and fiscal multiplier equations.',
-    field: 'Economics',
-    format: 'Lecture Synthesis',
-    pages: 18,
-    author: 'Julian R.',
-    institution: 'Columbia',
-    rating: 4.9,
-    ratingCount: 640,
-    downloads: 2430,
-    upvotes: 645,
-    saved: false,
-    updatedAt: 'Updated 1d ago',
-    previewVariant: 'econ',
-    content: `# Macroeconomics: IS-LM & Monetary Policy Rules
-Course: ECON-102 | Exam Formula Digest
-
-1. National Income Identity
-- Y = C(Y - T) + I(r) + G + NX(e)
-- Spending Multiplier: k = 1 / (1 - MPC)
-- Tax Multiplier: k_T = -MPC / (1 - MPC)
-
-2. IS-LM Equilibrium
-- IS Curve (Goods Market): Downward sloping in (Y, r); shifts right with expansionary fiscal policy (increase G or cut T).
-- LM Curve (Money Market): Real money supply M/P = L(r, Y); central bank expansion shifts LM right, lowering r.
-
-3. The Taylor Rule
-- i = r* + pi + 0.5(pi - pi*) + 0.5(Y - Y*)`,
-  },
-  {
-    id: 'note-5',
-    title: 'Neurobiology 301: Action Potentials & Synapses',
-    subtitle: 'Resting membrane potential, GHK equation, and saltatory conduction notes.',
-    field: 'Medicine & Bio',
-    format: 'Cornell Format',
-    pages: 9,
-    author: 'Alex Vance',
-    institution: 'Stanford',
-    rating: 4.9,
-    ratingCount: 420,
-    downloads: 842,
-    upvotes: 420,
-    saved: true,
-    collection: 'Biochem Midterm II',
-    updatedAt: 'Updated 2d ago',
-    previewVariant: 'neuro',
-    content: `# Neurobiology 301: Action Potentials
-Date: Nov 21 | Prof: Dr. Vance Thorne
-
-1. Resting Membrane Potential (RMP)
-- Typical mammalian neuron maintains -70 mV across axolemma.
-- Established by Na+/K+-ATPase pump (3 Na+ out, 2 K+ in) and leaky K+ channels.
-
-2. Threshold & Depolarization (-55 mV)
-- Voltage-gated Na+ channels rapidly open once membrane crosses -55 mV.
-- Regenerative inward Na+ influx spikes voltage to +30 mV (all-or-none).
-
-3. Refractory States & Conduction
-- Ball-and-chain inactivation of Na+ channels enforces unidirectional propagation.
-- Myelin sheath + Nodes of Ranvier enable rapid saltatory conduction.`,
-  },
-  {
-    id: 'note-6',
-    title: 'Linear Algebra: Eigenvalues & Spectral Theorem',
-    subtitle: 'Characteristic polynomials, orthogonal diagonalization, and SVD intuition.',
-    field: 'STEM',
-    format: 'Quick Ref',
-    pages: 11,
-    author: 'Clara Oswald',
-    institution: 'Oxford',
-    rating: 4.9,
-    ratingCount: 730,
-    downloads: 3490,
-    upvotes: 980,
-    saved: false,
-    collection: 'Algorithm Interviews',
-    updatedAt: 'Updated 4d ago',
-    previewVariant: 'calc',
-    content: `# Linear Algebra: Eigenvalues & Diagonalization
-Course: MATH-51 | Core Proofs & Theorems
-
-1. Eigenvalue Equation
-- A v = lambda v, where v != 0.
-- Solve det(A - lambda I) = 0 for characteristic polynomial roots.
-- Trace(A) = sum of eigenvalues; Det(A) = product of eigenvalues.
-
-2. Diagonalization (A = P D P^-1)
-- Possible iff A has n linearly independent eigenvectors.
-- Symmetric matrices (A = A^T) always have real eigenvalues and orthogonal eigenvectors (Spectral Theorem).
-
-3. Singular Value Decomposition (SVD)
-- Any m x n matrix factors into A = U Sigma V^T.`,
-  },
-];
-
-export const INITIAL_FOCUS_LOGS: FocusSessionLog[] = [
-  { id: 'f-1', subject: 'Organic Chemistry', durationMinutes: 50, completedAt: 'Mon · 10:20', dayShort: 'Mon' },
-  { id: 'f-2', subject: 'Linear Algebra', durationMinutes: 75, completedAt: 'Mon · 15:40', dayShort: 'Mon' },
-  { id: 'f-3', subject: 'Cognitive Psych', durationMinutes: 165, completedAt: 'Mon · 19:10', dayShort: 'Mon' },
-  { id: 'f-4', subject: 'Organic Chemistry', durationMinutes: 180, completedAt: 'Tue · 14:00', dayShort: 'Tue' },
-  { id: 'f-5', subject: 'Algorithms', durationMinutes: 150, completedAt: 'Tue · 18:30', dayShort: 'Tue' },
-  { id: 'f-6', subject: 'Cognitive Psych', durationMinutes: 190, completedAt: 'Wed · 11:45', dayShort: 'Wed' },
-  { id: 'f-7', subject: 'Neurobiology', durationMinutes: 180, completedAt: 'Wed · 17:20', dayShort: 'Wed' },
-  { id: 'f-8', subject: 'Organic Chemistry', durationMinutes: 100, completedAt: 'Thu · 09:30', dayShort: 'Thu' },
-  { id: 'f-9', subject: 'Cognitive Psych', durationMinutes: 128, completedAt: 'Thu · 13:45', dayShort: 'Thu' },
-];
-
-export const DEFAULT_HANDWRITING_TEXT = `# Neurobiology 301: Action Potentials
-Date: Nov 23, 2026 | Prof: Dr. Vance Thorne
-
-1. Resting Membrane Potential (RMP)
-- Typical mammalian neuron maintains -70 mV across the axolemma.
-- Established by Na+/K+-ATPase pump (3 Na+ pushed out, 2 K+ brought in).
-- Constant K+ efflux through leaky channels stabilizes negative charge.
-
-2. Depolarization Phase (Threshold = -55 mV)
-- Stimulus crosses threshold at -55 mV -> all-or-none event!
-- Voltage-gated Na+ channels flick open, sparking regenerative influx to +30 mV.
-- Goldman-Hodgkin-Katz: Vm = 61.5 * log10[(PK[K+]o + PNa[Na+]o) / (PK[K+]i + PNa[Na+]i)]
-
-3. Refractory States & Unidirectionality
-- Absolute Refractory: Na+ channels inactivate via ball-and-chain motif.
-- Enforces strictly forward saltatory conduction across Nodes of Ranvier.
-
-* Next quiz covers synaptic vesicle fusion (SNARE proteins)!`;
-
-export const INITIAL_ARTIFACTS: HandwritingArtifact[] = [
-  {
-    id: 'art-1',
-    title: 'Neurobiology 301: Action Potentials',
-    subject: 'Neurobiology',
-    updatedAt: 'Today · 2h ago',
-    pages: 2,
-    text: DEFAULT_HANDWRITING_TEXT,
-    font: 'caveat',
-    paper: 'ruled',
-    ink: 'royal',
-  },
-  {
-    id: 'art-2',
-    title: 'Stereochemistry & Enantiomers',
-    subject: 'Organic Chemistry',
-    updatedAt: 'Yesterday',
-    pages: 3,
-    text: `# Organic Chemistry: Stereochemistry
-Lecture 11 | Chiral Centers & Optical Activity
-
-1. Cahn-Ingold-Prelog (R/S) Rules
-- Prioritize 4 substituents by atomic number (highest = 1).
-- Place lowest priority (#4) pointing away (dashed bond).
-- 1 -> 2 -> 3 clockwise = (R), counterclockwise = (S).
-
-2. Enantiomers vs Diastereomers
-- Enantiomers: non-superimposable mirror images; equal magnitude, opposite sign optical rotation.
-- Diastereomers: stereoisomers that are NOT mirror images; distinct melting/boiling points.
-- Meso compounds contain chiral centers yet possess an internal plane of symmetry (achiral).`,
-    font: 'patrick',
-    paper: 'grid',
-    ink: 'forest',
-  },
-  {
-    id: 'art-3',
-    title: 'Nash Equilibrium & Cournot Duopoly',
-    subject: 'Microeconomics',
-    updatedAt: '3 days ago',
-    pages: 1,
-    text: `# Microeconomics: Strategic Games
-Seminar 6 | Game Theory Foundations
-
-1. Nash Equilibrium Definition
-- Strategy profile (s1*, s2*) where no player gains by unilaterally deviating.
-- Every finite game has at least one mixed-strategy Nash Equilibrium.
-
-2. Cournot Quantity Competition
-- Firms choose quantities q1, q2 simultaneously.
-- Best response curves slope downward: q1*(q2) = (a - c - b*q2) / 2b.
-- Symmetric equilibrium output exceeds monopoly but remains below perfect competition.`,
-    font: 'architect',
-    paper: 'parchment',
-    ink: 'charcoal',
-  },
-];
+export const LEGACY_DEMO_ARTIFACT_IDS = new Set(['art-1', 'art-2', 'art-3']);
 
 export const INITIAL_GAME_SCORES: GameScores = {
-  math24: 480,
-  math24Streak: 3,
-  stroopBestMs: 390,
-  stroopHigh: 14,
-  memoryBestLevel: 6,
-  logicSolved: 12,
-  totalPulse: 1480,
+  math24: 0,
+  math24Streak: 0,
+  stroopBestMs: 0,
+  stroopHigh: 0,
+  memoryBestLevel: 0,
+  logicSolved: 0,
+  totalPulse: 0,
 };
 
-export const WEEKLY_TREND_DATA = [
-  { day: 'Nov 10', hours: 3.4, efficiency: 78 },
-  { day: 'Nov 11', hours: 4.2, efficiency: 82 },
-  { day: 'Nov 12', hours: 4.8, efficiency: 86 },
-  { day: 'Nov 13', hours: 3.9, efficiency: 80 },
-  { day: 'Nov 14', hours: 5.1, efficiency: 89 },
-  { day: 'Nov 15', hours: 2.8, efficiency: 74 },
-  { day: 'Nov 16', hours: 3.6, efficiency: 81 },
-  { day: 'Nov 17', hours: 4.8, efficiency: 88 },
-  { day: 'Nov 18', hours: 5.5, efficiency: 91 },
-  { day: 'Nov 19', hours: 6.2, efficiency: 94 },
-  { day: 'Nov 20', hours: 4.9, efficiency: 89 },
-  { day: 'Nov 21', hours: 5.3, efficiency: 92 },
-  { day: 'Nov 22', hours: 4.4, efficiency: 87 },
-  { day: 'Nov 23', hours: 3.8, efficiency: 90 },
-];
+export function isUntouchedLegacyDemoGameScores(scores: GameScores | null | undefined): boolean {
+  if (!scores) return false;
+  return (
+    scores.math24 === 480 &&
+    scores.math24Streak === 3 &&
+    scores.stroopBestMs === 390 &&
+    scores.stroopHigh === 14 &&
+    scores.memoryBestLevel === 6 &&
+    scores.logicSolved === 12 &&
+    scores.totalPulse === 1480 &&
+    !scores.mathSprintBest &&
+    !scores.syllogismSolved &&
+    !scores.reactionBestMs &&
+    !scores.sequenceSolved
+  );
+}
 
-export const CONSISTENCY_HEATMAP = [
-  { date: 'Oct 27', hours: 2.5 },
-  { date: 'Oct 28', hours: 4.1 },
-  { date: 'Oct 29', hours: 3.8 },
-  { date: 'Oct 30', hours: 5.2 },
-  { date: 'Oct 31', hours: 1.8 },
-  { date: 'Nov 01', hours: 0.9 },
-  { date: 'Nov 02', hours: 3.2 },
-  { date: 'Nov 03', hours: 4.6 },
-  { date: 'Nov 04', hours: 5.4 },
-  { date: 'Nov 05', hours: 4.9 },
-  { date: 'Nov 06', hours: 3.5 },
-  { date: 'Nov 07', hours: 4.2 },
-  { date: 'Nov 08', hours: 2.1 },
-  { date: 'Nov 09', hours: 3.0 },
-  { date: 'Nov 10', hours: 3.4 },
-  { date: 'Nov 11', hours: 4.2 },
-  { date: 'Nov 12', hours: 4.8 },
-  { date: 'Nov 13', hours: 3.9 },
-  { date: 'Nov 14', hours: 5.1 },
-  { date: 'Nov 15', hours: 2.8 },
-  { date: 'Nov 16', hours: 3.6 },
-  { date: 'Nov 17', hours: 4.8 },
-  { date: 'Nov 18', hours: 5.5 },
-  { date: 'Nov 19', hours: 6.2 },
-  { date: 'Nov 20', hours: 4.9 },
-  { date: 'Nov 21', hours: 5.3 },
-  { date: 'Nov 22', hours: 4.4 },
-  { date: 'Nov 23', hours: 3.8 },
-];
+export function sanitizeLegacyDemoPreferences(prefs: UserPreferences): UserPreferences {
+  const next = { ...prefs };
+  if (next.studentName === 'Alex Vance') next.studentName = '';
+  if (next.handle === '@alex_scholar') next.handle = '';
+  if (next.institution === "Stanford '26") next.institution = '';
+  if (next.major === 'Cognitive Science & Neurobiology') next.major = '';
+  if (next.location === 'Palo Alto, CA') next.location = '';
+  if (next.website === 'https://focusx.app') next.website = '';
+  if (
+    next.bio ===
+    'Focused on deep study sessions, organized reading notes, and steady daily progress.'
+  ) {
+    next.bio = '';
+  }
+  if (
+    next.studyInterests === 'Deep Focus, Cognitive Science, Reading' ||
+    next.studyInterests === 'Deep Focus · Cognitive Science · Reading'
+  ) {
+    next.studyInterests = '';
+  }
+  if (next.termLabel === 'W26' || next.termLabel === 'Fall 2026') {
+    next.termLabel = '';
+  }
+  return next;
+}
 
 export interface Puzzle24Deck {
   digits: [number, number, number, number];
@@ -815,4 +353,3 @@ export const SYLLOGISM_PUZZLES: SyllogismPuzzle[] = [
       'Finishing early is sufficient to review the error log, not necessary. Marcus could still review his error log afterward — this is Denying the Antecedent.',
   },
 ];
-

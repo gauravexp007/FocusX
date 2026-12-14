@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { Loader2, Search, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import { FollowUserSummary } from '../utils/socialService';
@@ -74,7 +75,7 @@ export const FollowListModal: React.FC<FollowListModalProps> = ({
     }
   };
 
-  return (
+  const followModal = (
     <AnimatePresence>
       {open && (
         <motion.div
@@ -84,7 +85,8 @@ export const FollowListModal: React.FC<FollowListModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2, ease: FLOW_EASE }}
           onClick={onClose}
-          className={`fixed inset-0 z-[60] flex items-center justify-center p-4 backdrop-blur-[10px] ${
+          data-lenis-prevent
+          className={`fixed inset-0 z-[91] flex items-center justify-center p-3 sm:p-4 backdrop-blur-[10px] overflow-y-auto overscroll-contain ${
             forceLight ? 'bg-black/35' : 'bg-black/45 dark:bg-black/65'
           }`}
           role="dialog"
@@ -92,12 +94,12 @@ export const FollowListModal: React.FC<FollowListModalProps> = ({
           aria-label={`${profileUsername} ${activeTab}`}
         >
           <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.96 }}
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.97 }}
-            transition={{ duration: 0.28, ease: FLOW_EASE }}
+            transition={{ duration: 0.24, ease: FLOW_EASE }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-3xl overflow-hidden flex flex-col max-h-[80vh] ${
+            className={`w-full max-w-sm rounded-2xl overflow-hidden flex flex-col max-h-[76dvh] ${
               forceLight
                 ? 'bg-white border border-black/[0.08] shadow-[0_28px_70px_-20px_rgba(20,18,24,0.28)] text-[#141218]'
                 : 'fx-card text-[#1F1A1E] dark:text-[#F5EFF3]'
@@ -318,4 +320,7 @@ export const FollowListModal: React.FC<FollowListModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(followModal, document.body);
 };

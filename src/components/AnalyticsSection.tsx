@@ -16,7 +16,6 @@ import {
   YAxis,
 } from 'recharts';
 import { Award, Clock, Flame, TrendingUp } from 'lucide-react';
-import { CONSISTENCY_HEATMAP, WEEKLY_TREND_DATA } from '../data/initialData';
 import { FocusSessionLog, UserPreferences } from '../types';
 import {
   FLOW_EASE,
@@ -36,6 +35,27 @@ interface AnalyticsSectionProps {
 
 const SUBJECT_COLORS = ['#006948', '#F56498', '#006782', '#D97706', '#7C3AED', '#0D9488'];
 
+function toLocalDateKey(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function resolveLogDateKey(log: FocusSessionLog): string | null {
+  if (log.isoDate && /^\d{4}-\d{2}-\d{2}$/.test(log.isoDate)) {
+    return log.isoDate;
+  }
+  const tsMatch = /^f-(\d{12,})$/.exec(log.id);
+  if (tsMatch) {
+    const dt = new Date(Number(tsMatch[1]));
+    if (!Number.isNaN(dt.getTime())) {
+      return toLocalDateKey(dt);
+    }
+  }
+  return null;
+}
+
 export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
   focusLogs,
   weeklyChartData,
@@ -47,8 +67,43 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
   const [hoveredHeatDay, setHoveredHeatDay] = useState<{ date: string; hours: number } | null>(null);
 
   const weeklyTotal = weeklyChartData.reduce((acc, d) => acc + d.hours, 0);
-  const activeDays = weeklyChartData.filter((d) => d.hours > 0).length || 1;
-  const dailyAverage = weeklyTotal / activeDays;
+  const activeDaysCount = weeklyChartData.filter((d) => d.hours > 0).length;
+  const dailyAverage = activeDaysCount > 0 ? weeklyTotal / activeDaysCount : 0;
+
+  const minutesByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    focusLogs.forEach((log) => {
+      const key = resolveLogDateKey(log);
+      if (!key) return;
+      map.set(key, (map.get(key) || 0) + log.durationMinutes);
+    });
+    return map;
+  }, [focusLogs]);
+
+  const longestStreak = useMemo(() => {
+    const sortedKeys = Array.from(minutesByDate.keys()).sort();
+    if (sortedKeys.length === 0) return streakDays;
+    let best = 1;
+    let run = 1;
+    for (let i = 1; i < sortedKeys.length; i++) {
+      const prev = new Date(`${sortedKeys[i - 1]}T12:00:00`);
+      const curr = new Date(`${sortedKeys[i]}T12:00:00`);
+      const diffDays = Math.round((curr.getTime() - prev.getTime()) / 86_400_000);
+      if (diffDays === 1) {
+        run += 1;
+        if (run > best) best = run;
+      } else if (diffDays > 1) {
+        run = 1;
+      }
+    }
+    return Math.max(best, streakDays);
+  }, [minutesByDate, streakDays]);
+
+  const avgSessionMinutes = useMemo(() => {
+    if (focusLogs.length === 0) return 0;
+    const total = focusLogs.reduce((acc, l) => acc + l.durationMinutes, 0);
+    return Math.round(total / focusLogs.length);
+  }, [focusLogs]);
 
   const subjectBreakdown = useMemo(() => {
     const map = new Map<string, { minutes: number; sessions: number }>();
@@ -72,17 +127,39 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
   }, [focusLogs]);
 
   const trendSeries = useMemo(() => {
-    const updated = WEEKLY_TREND_DATA.map((pt, i) =>
-      i === WEEKLY_TREND_DATA.length - 1 ? { ...pt, hours: Number(todayHours.toFixed(1)) } : pt
-    );
-    return chartWindow === 'week' ? updated.slice(-7) : updated;
-  }, [chartWindow, todayHours]);
+    const count = chartWindow === 'week' ? 7 : 14;
+    const now = new Date();
+    const out: Array<{ day: string; hours: number }> = [];
+    for (let offset = count - 1; offset >= 0; offset--) {
+      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = toLocalDateKey(dt);
+      const mins = minutesByDate.get(key) || 0;
+      const hours = offset === 0 ? Number(Math.max(todayHours, mins / 60).toFixed(1)) : Number((mins / 60).toFixed(1));
+      const label =
+        offset === 0
+          ? 'Today'
+          : dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      out.push({ day: label, hours });
+    }
+    return out;
+  }, [chartWindow, minutesByDate, todayHours]);
 
   const heatmapData = useMemo(() => {
-    return CONSISTENCY_HEATMAP.map((item, idx) =>
-      idx === CONSISTENCY_HEATMAP.length - 1 ? { ...item, hours: Number(todayHours.toFixed(1)) } : item
-    );
-  }, [todayHours]);
+    const now = new Date();
+    const out: Array<{ date: string; hours: number }> = [];
+    for (let offset = 27; offset >= 0; offset--) {
+      const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+      const key = toLocalDateKey(dt);
+      const mins = minutesByDate.get(key) || 0;
+      const hours = offset === 0 ? Number(Math.max(todayHours, mins / 60).toFixed(1)) : Number((mins / 60).toFixed(1));
+      const label =
+        offset === 0
+          ? 'Today'
+          : dt.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
+      out.push({ date: label, hours });
+    }
+    return out;
+  }, [minutesByDate, todayHours]);
 
   return (
     <motion.div
@@ -98,7 +175,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
             Study Analytics
           </h1>
           <p className="text-sm text-[#574146] dark:text-[#B5A8B2] mt-1">
-            Daily & weekly study rhythm, subject balance, and focus efficiency trends.
+            Daily & weekly study rhythm, subject balance, and focus session trends from your saved logs.
           </p>
         </div>
 
@@ -127,21 +204,21 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
           {
             label: 'Daily Average',
             value: `${dailyAverage.toFixed(1)}h`,
-            sub: `Across ${activeDays} active days`,
+            sub: activeDaysCount > 0 ? `Across ${activeDaysCount} active ${activeDaysCount === 1 ? 'day' : 'days'}` : 'No sessions logged yet',
             icon: TrendingUp,
             tone: 'text-[#A3265B] dark:text-[#FFB1C6]',
           },
           {
             label: 'Focus Consistency',
-            value: `${streakDays} days`,
-            sub: 'Longest streak: 19 days',
+            value: `${streakDays} ${streakDays === 1 ? 'day' : 'days'}`,
+            sub: `Longest streak: ${longestStreak} ${longestStreak === 1 ? 'day' : 'days'}`,
             icon: Flame,
             tone: 'text-[#B45309] dark:text-[#FCD34D]',
           },
           {
             label: 'Sessions Logged',
             value: `${focusLogs.length}`,
-            sub: '91% avg focus efficiency',
+            sub: avgSessionMinutes > 0 ? `${avgSessionMinutes}m avg session` : 'Complete a focus block to track',
             icon: Award,
             tone: 'text-[#006782] dark:text-[#7DD3FC]',
           },
@@ -225,71 +302,83 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
               Subject Allocation
             </h2>
             <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
-              Distribution across active coursework modules
+              Distribution across your logged focus subjects
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4">
-            <div className="w-44 h-44 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={subjectBreakdown}
-                    dataKey="hours"
-                    nameKey="name"
-                    innerRadius={48}
-                    outerRadius={72}
-                    paddingAngle={3}
-                    animationDuration={700}
-                  >
-                    {subjectBreakdown.map((item) => (
-                      <Cell key={item.name} fill={item.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: '10px',
-                      border: '1px solid #EAE0E5',
-                      fontSize: '12px',
-                      backgroundColor: 'rgba(255,255,255,0.96)',
-                      color: '#1F1A1E',
-                    }}
-                    formatter={(v) => [`${Number(v ?? 0)} hrs`, 'Total']}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+          {subjectBreakdown.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center text-center py-10 px-4 rounded-xl bg-[#FCF1F6] dark:bg-[#231E2B]">
+              <Clock className="w-6 h-6 text-[#8A7177] dark:text-[#9D8F99] mb-2" />
+              <p className="text-xs font-semibold text-[#1F1A1E] dark:text-[#F5EFF3]">
+                No focus sessions logged yet
+              </p>
+              <p className="text-[11px] text-[#8A7177] dark:text-[#9D8F99] mt-1 max-w-xs">
+                Log a Focus Mode block to see your real time allocation by subject here.
+              </p>
             </div>
-
-            <div className="flex-1 w-full flex flex-col gap-3">
-              {subjectBreakdown.map((sub) => (
-                <div key={sub.name} className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: sub.color }}
-                      />
-                      <span className="font-medium text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
-                        {sub.name}
-                      </span>
-                    </div>
-                    <div className="font-mono tabular-nums text-[#574146] dark:text-[#B5A8B2] shrink-0">
-                      {sub.hours}h · {sub.share}%
-                    </div>
-                  </div>
-                  <div className="w-full h-1.5 rounded-full bg-[#F3E7EE] dark:bg-[#2A2433] overflow-hidden">
-                    <motion.div
-                      initial={{ scaleX: 0 }}
-                      animate={{ scaleX: sub.share / 100 }}
-                      transition={{ duration: 0.7, ease: FLOW_EASE }}
-                      style={{ transformOrigin: 'left', backgroundColor: sub.color }}
-                      className="h-full w-full rounded-full"
+          ) : (
+            <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row items-center gap-4">
+              <div className="w-44 h-44 shrink-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={subjectBreakdown}
+                      dataKey="hours"
+                      nameKey="name"
+                      innerRadius={48}
+                      outerRadius={72}
+                      paddingAngle={3}
+                      animationDuration={700}
+                    >
+                      {subjectBreakdown.map((item) => (
+                        <Cell key={item.name} fill={item.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: '10px',
+                        border: '1px solid #EAE0E5',
+                        fontSize: '12px',
+                        backgroundColor: 'rgba(255,255,255,0.96)',
+                        color: '#1F1A1E',
+                      }}
+                      formatter={(v) => [`${Number(v ?? 0)} hrs`, 'Total']}
                     />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="flex-1 w-full flex flex-col gap-3">
+                {subjectBreakdown.map((sub) => (
+                  <div key={sub.name} className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: sub.color }}
+                        />
+                        <span className="font-medium text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                          {sub.name}
+                        </span>
+                      </div>
+                      <div className="font-mono tabular-nums text-[#574146] dark:text-[#B5A8B2] shrink-0">
+                        {sub.hours}h · {sub.share}%
+                      </div>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-[#F3E7EE] dark:bg-[#2A2433] overflow-hidden">
+                      <motion.div
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: sub.share / 100 }}
+                        transition={{ duration: 0.7, ease: FLOW_EASE }}
+                        style={{ transformOrigin: 'left', backgroundColor: sub.color }}
+                        className="h-full w-full rounded-full"
+                      />
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </section>
       </motion.div>
 
@@ -299,10 +388,10 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
         <section className="lg:col-span-7 fx-card rounded-2xl p-6 flex flex-col gap-4">
           <div>
             <h2 className="font-display text-base font-bold text-[#1F1A1E] dark:text-[#F5EFF3]">
-              Focus Hours & Efficiency Trend
+              Focus Hours Trend
             </h2>
             <p className="text-xs text-[#8A7177] dark:text-[#9D8F99] mt-0.5">
-              Smooth momentum curve comparing study duration across recent days
+              Logged study hours across recent calendar days
             </p>
           </div>
           <div className="w-full h-56">
@@ -370,7 +459,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
                   ? 'bg-[#006948] text-white dark:bg-[#58CD9B] dark:text-[#072116]'
                   : cell.hours >= 3.5
                     ? 'bg-[#2EAA7B]/80 text-white dark:bg-[#2EAA7B]/85 dark:text-[#072116]'
-                    : cell.hours >= 2
+                    : cell.hours > 0
                       ? 'bg-[#85F8C3]/75 text-[#003724] dark:bg-[#1A4D3B] dark:text-[#A7F3D0]'
                       : 'bg-[#F3E7EE] text-[#8A7177] dark:bg-[#26212E] dark:text-[#9D8F99]';
 
@@ -388,14 +477,14 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
                   className={`aspect-square rounded-lg text-[11px] font-mono font-semibold tabular-nums flex items-center justify-center cursor-pointer ${intensity}`}
                   title={`${cell.date}: ${cell.hours}h`}
                 >
-                  {cell.hours.toFixed(0)}
+                  {cell.hours > 0 ? cell.hours.toFixed(0) : '0'}
                 </motion.button>
               );
             })}
           </div>
 
           <div className="flex items-center justify-between text-[11px] text-[#8A7177] dark:text-[#9D8F99] pt-2 border-t border-[#F0E5EB] dark:border-[#2B2533]">
-            <span>Less focus</span>
+            <span>0h</span>
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-3 rounded-xs bg-[#F3E7EE] dark:bg-[#26212E]" />
               <span className="w-3 h-3 rounded-xs bg-[#85F8C3]/75 dark:bg-[#1A4D3B]" />

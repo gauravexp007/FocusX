@@ -180,7 +180,7 @@ export const FirebaseAuthProvider: React.FC<{ children: React.ReactNode }> = ({ 
           syncPublicProfileToCloud(result.user, initialPrefs, {
             focusHours: 0,
             notesCount: 0,
-            streakDays: 1,
+            streakDays: 0,
           }),
         ]);
 

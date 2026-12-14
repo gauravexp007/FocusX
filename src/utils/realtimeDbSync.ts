@@ -45,6 +45,7 @@ export interface HydratedRTDBWorkspace {
   notes?: StudyNote[];
   artifacts?: HandwritingArtifact[];
   gameScores?: Partial<GameScores>;
+  deletedIds?: string[];
 }
 
 function sanitizeKey(raw: string, fallback = 'item'): string {
@@ -176,17 +177,17 @@ export async function saveProfileToRTDB(
         username: desiredUsername,
         updatedAt: serverTimestamp(),
       });
+    }
 
-      const prevClean = (previousUsername || '')
-        .trim()
-        .toLowerCase()
-        .replace(/^@+/, '')
-        .replace(/[^a-z0-9_]/g, '');
-      if (prevClean && prevClean !== desiredUsername) {
-        const prevSnap = await get(dbRef(rtdb, `usernames/${prevClean}`));
-        if (prevSnap.exists() && (prevSnap.val() as { uid?: string })?.uid === uid) {
-          await remove(dbRef(rtdb, `usernames/${prevClean}`));
-        }
+    const prevClean = (previousUsername || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^@+/, '')
+      .replace(/[^a-z0-9_]/g, '');
+    if (prevClean && prevClean !== desiredUsername) {
+      const prevSnap = await get(dbRef(rtdb, `usernames/${prevClean}`));
+      if (prevSnap.exists() && (prevSnap.val() as { uid?: string })?.uid === uid) {
+        await remove(dbRef(rtdb, `usernames/${prevClean}`));
       }
     }
 
@@ -246,11 +247,24 @@ export async function saveTaskToRTDB(uid: string, task: AcademicTask): Promise<v
   }
 }
 
+export async function markItemDeletedInRTDB(uid: string, itemId: string): Promise<void> {
+  try {
+    const safeUid = sanitizeKey(uid, 'user');
+    const safeId = sanitizeKey(itemId, 'deleted');
+    await set(dbRef(rtdb, `users/${safeUid}/deletedIds/${safeId}`), Date.now());
+  } catch (err) {
+    console.warn('RTDB deletedId mark skipped:', err);
+  }
+}
+
 export async function deleteTaskFromRTDB(uid: string, taskId: string): Promise<void> {
   try {
     const safeUid = sanitizeKey(uid, 'user');
     const safeId = sanitizeKey(taskId, 'task');
-    await remove(dbRef(rtdb, `users/${safeUid}/tasks/${safeId}`));
+    await Promise.all([
+      remove(dbRef(rtdb, `users/${safeUid}/tasks/${safeId}`)),
+      markItemDeletedInRTDB(uid, taskId),
+    ]);
   } catch (err) {
     console.warn('RTDB task delete skipped:', err);
   }
@@ -292,6 +306,19 @@ export async function saveBookToRTDB(uid: string, book: BookItem): Promise<void>
   }
 }
 
+export async function deleteBookFromRTDB(uid: string, bookId: string): Promise<void> {
+  try {
+    const safeUid = sanitizeKey(uid, 'user');
+    const safeId = sanitizeKey(bookId, 'book');
+    await Promise.all([
+      remove(dbRef(rtdb, `users/${safeUid}/books/${safeId}`)),
+      markItemDeletedInRTDB(uid, bookId),
+    ]);
+  } catch (err) {
+    console.warn('RTDB book delete skipped:', err);
+  }
+}
+
 export async function saveHighlightToRTDB(uid: string, highlight: BookHighlight): Promise<void> {
   try {
     const safeUid = sanitizeKey(uid, 'user');
@@ -308,19 +335,49 @@ export async function saveHighlightToRTDB(uid: string, highlight: BookHighlight)
   }
 }
 
+export async function deleteHighlightFromRTDB(uid: string, highlightId: string): Promise<void> {
+  try {
+    const safeUid = sanitizeKey(uid, 'user');
+    const safeId = sanitizeKey(highlightId, 'hl');
+    await Promise.all([
+      remove(dbRef(rtdb, `users/${safeUid}/highlights/${safeId}`)),
+      markItemDeletedInRTDB(uid, highlightId),
+    ]);
+  } catch (err) {
+    console.warn('RTDB highlight delete skipped:', err);
+  }
+}
+
 export async function saveNoteToRTDB(uid: string, note: StudyNote): Promise<void> {
   try {
     const safeUid = sanitizeKey(uid, 'user');
     const safeId = sanitizeKey(note.id, 'note');
+    // Keep RTDB note lightweight so oversized thumbnails never cause silent write rejection
+    const safeThumb =
+      note.previewThumb && note.previewThumb.length <= 160000 ? note.previewThumb : undefined;
     await set(
       dbRef(rtdb, `users/${safeUid}/notes/${safeId}`),
       stripUndefinedDeep({
         ...note,
+        previewThumb: safeThumb,
         savedAt: serverTimestamp(),
       })
     );
   } catch (err) {
     console.warn('RTDB note save skipped:', err);
+  }
+}
+
+export async function deleteNoteFromRTDB(uid: string, noteId: string): Promise<void> {
+  try {
+    const safeUid = sanitizeKey(uid, 'user');
+    const safeId = sanitizeKey(noteId, 'note');
+    await Promise.all([
+      remove(dbRef(rtdb, `users/${safeUid}/notes/${safeId}`)),
+      markItemDeletedInRTDB(uid, noteId),
+    ]);
+  } catch (err) {
+    console.warn('RTDB note delete skipped:', err);
   }
 }
 
@@ -337,6 +394,19 @@ export async function saveArtifactToRTDB(uid: string, artifact: HandwritingArtif
     );
   } catch (err) {
     console.warn('RTDB artifact save skipped:', err);
+  }
+}
+
+export async function deleteArtifactFromRTDB(uid: string, artifactId: string): Promise<void> {
+  try {
+    const safeUid = sanitizeKey(uid, 'user');
+    const safeId = sanitizeKey(artifactId, 'art');
+    await Promise.all([
+      remove(dbRef(rtdb, `users/${safeUid}/artifacts/${safeId}`)),
+      markItemDeletedInRTDB(uid, artifactId),
+    ]);
+  } catch (err) {
+    console.warn('RTDB artifact delete skipped:', err);
   }
 }
 
@@ -510,6 +580,7 @@ export async function loadUserWorkspaceFromRTDB(uid: string): Promise<HydratedRT
       'notes',
       'artifacts',
       'gameScores',
+      'deletedIds',
     ] as const;
 
     const snapshots = await Promise.all(
@@ -563,6 +634,10 @@ export async function loadUserWorkspaceFromRTDB(uid: string): Promise<HydratedRT
 
     if (byKey.gameScores && typeof byKey.gameScores === 'object') {
       result.gameScores = byKey.gameScores as Partial<GameScores>;
+    }
+
+    if (byKey.deletedIds && typeof byKey.deletedIds === 'object') {
+      result.deletedIds = Object.keys(byKey.deletedIds as Record<string, unknown>);
     }
 
     return result;

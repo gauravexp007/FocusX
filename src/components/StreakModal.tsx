@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, Flame, X } from 'lucide-react';
 import { FocusSessionLog } from '../types';
@@ -58,7 +59,39 @@ export const StreakModal: React.FC<StreakModalProps> = ({
     const todayDate = now.getDate();
     const isViewingCurrentMonth = monthOffset === 0;
 
-    const baseMins = Math.max(45, Math.round(focusLogs.reduce((s, l) => s + l.durationMinutes, 0) / 5));
+    // Aggregate real logged minutes & session counts per local YYYY-MM-DD date
+    const byDate = new Map<string, { minutes: number; sessions: number }>();
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    focusLogs.forEach((log) => {
+      let key: string | null =
+        log.isoDate && /^\d{4}-\d{2}-\d{2}$/.test(log.isoDate) ? log.isoDate : null;
+      if (!key) {
+        const tsMatch = /^f-(\d{12,})$/.exec(log.id);
+        if (tsMatch) {
+          const dt = new Date(Number(tsMatch[1]));
+          if (!Number.isNaN(dt.getTime())) {
+            key = `${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`;
+          }
+        }
+      }
+      if (!key) return;
+      const prev = byDate.get(key) || { minutes: 0, sessions: 0 };
+      byDate.set(key, {
+        minutes: prev.minutes + log.durationMinutes,
+        sessions: prev.sessions + 1,
+      });
+    });
+
+    // Compute exact set of date keys belonging to the current consecutive streak
+    const streakDateKeys = new Set<string>();
+    if (streakDays > 0) {
+      const todayKey = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+      const startOffset = byDate.has(todayKey) ? 0 : 1;
+      for (let i = 0; i < streakDays; i++) {
+        const dt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (startOffset + i));
+        streakDateKeys.add(`${dt.getFullYear()}-${pad2(dt.getMonth() + 1)}-${pad2(dt.getDate())}`);
+      }
+    }
 
     const cells: Array<DayStreakCell | null> = [];
     for (let pad = 0; pad < firstWeekday; pad++) cells.push(null);
@@ -68,34 +101,12 @@ export const StreakModal: React.FC<StreakModalProps> = ({
     for (let d = 1; d <= daysInMonth; d++) {
       const isToday = isViewingCurrentMonth && d === todayDate;
       const isFuture = isViewingCurrentMonth && d > todayDate;
-
-      let active = false;
-      let inCurrentStreak = false;
-
-      if (!isFuture) {
-        if (isViewingCurrentMonth) {
-          const streakStart = Math.max(1, todayDate - streakDays + 1);
-          if (d >= streakStart && d <= todayDate) {
-            active = true;
-            inCurrentStreak = true;
-          } else {
-            active = (d * 7 + viewMonth * 3) % 4 !== 0;
-          }
-        } else {
-          const overflowStreak = Math.max(0, streakDays - todayDate);
-          if (monthOffset === -1 && overflowStreak > 0 && d > daysInMonth - overflowStreak) {
-            active = true;
-            inCurrentStreak = true;
-          } else {
-            active = (d * 5 + viewMonth * 2) % 5 !== 0;
-          }
-        }
-      }
-
-      const sessions = active ? 2 + ((d * 3 + viewMonth) % 4) : 0;
-      const hours = active
-        ? Number(((baseMins + ((d * 23) % 90)) / 60).toFixed(1))
-        : 0;
+      const dateKey = `${viewYear}-${pad2(viewMonth + 1)}-${pad2(d)}`;
+      const rec = !isFuture ? byDate.get(dateKey) : undefined;
+      const active = Boolean(rec && rec.sessions > 0);
+      const inCurrentStreak = active && streakDateKeys.has(dateKey);
+      const sessions = rec ? rec.sessions : 0;
+      const hours = rec ? Number((rec.minutes / 60).toFixed(1)) : 0;
 
       if (active) activeDaysCount += 1;
 
@@ -120,7 +131,7 @@ export const StreakModal: React.FC<StreakModalProps> = ({
     };
   }, [monthOffset, streakDays, focusLogs]);
 
-  return (
+  const streakModal = (
     <AnimatePresence>
       {open && (
         <motion.div
@@ -129,7 +140,8 @@ export const StreakModal: React.FC<StreakModalProps> = ({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22, ease: FLOW_EASE }}
           onClick={onClose}
-          className="fixed inset-0 z-50 bg-[#120B17]/82 backdrop-blur-xl overflow-y-auto overscroll-contain flex items-center justify-center p-4 sm:p-6"
+          data-lenis-prevent
+          className="fixed inset-0 z-[90] bg-[#120B17]/82 backdrop-blur-xl overflow-y-auto overscroll-contain flex items-center justify-center p-4 sm:p-6"
           role="dialog"
           aria-modal="true"
           aria-label="Monthly Study Streak"
@@ -312,4 +324,7 @@ export const StreakModal: React.FC<StreakModalProps> = ({
       )}
     </AnimatePresence>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(streakModal, document.body);
 };

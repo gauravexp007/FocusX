@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import {
@@ -49,10 +50,13 @@ import {
   loadBookAnnotations,
   loadUploadedBookData,
   openPdfDocumentFromBuffer,
+  parseUploadedBookFile,
   renderPdfPageToDataUrl,
   saveBookAnnotations,
+  saveUploadedBookData,
   StoredUploadedBook,
 } from '../utils/bookStorage';
+import { loadDocumentBlobFromDatabase } from '../utils/documentBlobStore';
 import {
   computeDualSpreadCurl,
   CurlCorner,
@@ -852,13 +856,13 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     });
   }, [computeShelfClosedTransform, getShelfAnchorRect, onClose]);
 
-  // Load uploaded book data (PDF or Text) & annotations from IndexedDB
+  // Load uploaded book data (PDF or Text) & annotations from IndexedDB (with Firestore blob fallback)
   useEffect(() => {
     let cancelled = false;
     let openedPdf: PDFDocumentProxy | null = null;
 
     const loadAll = async () => {
-      const [annot, uploaded] = await Promise.all([
+      const [annot, localUploaded] = await Promise.all([
         loadBookAnnotations(book.id),
         book.sourceType && book.sourceType !== 'builtin' ? loadUploadedBookData(book.id) : Promise.resolve(null),
       ]);
@@ -880,7 +884,39 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       setStore({ pages: annot.pages || {}, bookmarks: mergedBookmarks });
       setStoreLoaded(true);
 
-      if (uploaded) {
+      let uploaded = localUploaded;
+      if (!uploaded && book.sourceType && book.sourceType !== 'builtin') {
+        try {
+          const cloudBlob =
+            (await loadDocumentBlobFromDatabase(book.id)) ||
+            (await loadDocumentBlobFromDatabase(`${book.id}_file`));
+          if (cloudBlob && cloudBlob.buffer.byteLength > 0 && !cancelled) {
+            const reconstructedFile = new File(
+              [cloudBlob.buffer],
+              book.fileName || cloudBlob.fileName || `${book.title}.pdf`,
+              { type: cloudBlob.mimeType || 'application/pdf' }
+            );
+            const parsed = await parseUploadedBookFile(reconstructedFile);
+            if (!cancelled) {
+              const hydratedRecord: StoredUploadedBook = {
+                bookId: book.id,
+                sourceType: parsed.sourceType,
+                fileName: parsed.fileName,
+                totalPages: parsed.totalPages,
+                pdfBuffer: parsed.pdfBuffer,
+                pages: parsed.pages,
+                coverImageUrl: parsed.coverImageUrl,
+              };
+              uploaded = hydratedRecord;
+              void saveUploadedBookData(hydratedRecord).catch(() => {});
+            }
+          }
+        } catch {
+          // graceful fallback if offline
+        }
+      }
+
+      if (uploaded && !cancelled) {
         setUploadedRecord(uploaded);
         if (uploaded.sourceType === 'pdf' && uploaded.pdfBuffer) {
           try {
@@ -900,7 +936,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       cancelled = true;
       openedPdf?.cleanup();
     };
-  }, [book.id, book.sourceType, book.bookmarkedPages, book.ribbonColor]);
+  }, [book.id, book.sourceType, book.fileName, book.title, book.bookmarkedPages, book.ribbonColor]);
 
   // Render visible & neighboring PDF pages + extract real PDF text line boxes for straight highlighting
   useEffect(() => {
@@ -1563,14 +1599,14 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
     : singlePagePx.w;
   const liveSinglePageH = spreadViewportRef.current?.clientHeight || singlePagePx.h;
 
-  return (
+  const bookModal = (
     <div
       ref={modalRootRef}
       role="dialog"
       aria-modal="true"
       aria-label={`Reading ${book.title}`}
       data-lenis-prevent
-      className="fixed inset-0 z-50 flex flex-col text-[#F5EFF3] overflow-hidden"
+      className="fixed inset-0 z-[94] flex flex-col text-[#F5EFF3] overflow-hidden"
     >
       {/* Complete Fade-In / Fade-Out Ambient Backdrop */}
       <div
@@ -2630,4 +2666,7 @@ export const BookReaderModal: React.FC<BookReaderModalProps> = ({
       )}
     </div>
   );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(bookModal, document.body);
 };

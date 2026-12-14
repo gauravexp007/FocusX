@@ -518,6 +518,28 @@
         "isPublic": {
           "type": "boolean"
         },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"],
+          "description": "Security mode chosen by the uploader: public (open to anyone) or private (owner-approval required)."
+        },
+        "requiresCode": {
+          "type": "boolean",
+          "description": "True when visibility is private and content is protected in the private vault until owner approval."
+        },
+        "allowDownload": {
+          "type": "boolean",
+          "description": "Whether other users are permitted to download this note or file (false means view-only for non-owners)."
+        },
+        "previewThumb": {
+          "type": "string",
+          "maxLength": 65000,
+          "description": "Compact JPEG Page-1 or image thumbnail data URL for public uploads (always empty for private uploads)."
+        },
+        "hasBlob": {
+          "type": "boolean",
+          "description": "True when the full binary document is persisted in /uploadBlobs/{uploadId}."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -540,6 +562,493 @@
         "content",
         "downloadURL",
         "isPublic",
+        "visibility",
+        "requiresCode",
+        "allowDownload",
+        "createdAt"
+      ]
+    },
+    "PrivateNoteVault": {
+      "title": "PrivateNoteVault",
+      "description": "Private note vault storing the full note content and file download URL for a private FocusX upload, readable only by the owner or a requester with an approved accessRequest.",
+      "type": "object",
+      "properties": {
+        "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accessCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24,
+          "description": "Deprecated legacy field kept empty for approval-only private files."
+        },
+        "codeHash": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "description": "Deprecated legacy field kept empty for approval-only private files."
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 18000
+        },
+        "downloadURL": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uploadId",
+        "ownerId",
+        "accessCode",
+        "codeHash",
+        "content",
+        "downloadURL",
+        "fileName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateCodeVault": {
+      "title": "PrivateCodeVault",
+      "description": "Non-enumerable code-hash-keyed vault allowing direct get() unlock of a private note only when the exact secret access code is known.",
+      "type": "object",
+      "properties": {
+        "vaultKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 18000
+        },
+        "downloadURL": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "fileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "vaultKey",
+        "uploadId",
+        "ownerId",
+        "content",
+        "downloadURL",
+        "fileName",
+        "createdAt"
+      ]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Approval-only permission request sent by a FocusX user to a private note owner; once approved, the requester can open the private note directly without any access code.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uploadTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "uploadKind": {
+          "type": "string",
+          "enum": ["note", "document", "file", "handwriting"]
+        },
+        "uploadSubject": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "ownerPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "requesterPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "declined"]
+        },
+        "sharedCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "ownerRead": {
+          "type": "boolean"
+        },
+        "requesterRead": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uploadId",
+        "uploadTitle",
+        "uploadKind",
+        "uploadSubject",
+        "ownerId",
+        "ownerUsername",
+        "ownerName",
+        "ownerPhoto",
+        "requesterId",
+        "requesterUsername",
+        "requesterName",
+        "requesterPhoto",
+        "message",
+        "status",
+        "sharedCode",
+        "ownerRead",
+        "requesterRead",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DirectConversation": {
+      "title": "DirectConversation",
+      "description": "Private 1-on-1 direct message thread between two FocusX users keyed by sorted {participantA}_{participantB}.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantA": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantB": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "participantAName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "participantAUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "participantAPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "participantBName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "participantBUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "participantBPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "lastSenderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unreadByA": {
+          "type": "number"
+        },
+        "unreadByB": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "participantA",
+        "participantB",
+        "participantAName",
+        "participantAUsername",
+        "participantAPhoto",
+        "participantBName",
+        "participantBUsername",
+        "participantBPhoto",
+        "lastMessage",
+        "lastSenderId",
+        "unreadByA",
+        "unreadByB",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Immutable 1-on-1 chat message inside a DirectConversation subcollection.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUsername": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "senderPhoto": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "conversationId",
+        "senderId",
+        "senderUsername",
+        "senderName",
+        "senderPhoto",
+        "recipientId",
+        "text",
+        "createdAt"
+      ]
+    },
+    "UploadBlobManifest": {
+      "title": "UploadBlobManifest",
+      "description": "Metadata manifest for a chunked binary document (PDF, image, or study file up to 10 MB) saved directly in Firestore.",
+      "type": "object",
+      "properties": {
+        "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "mimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "sizeBytes": {
+          "type": "number",
+          "description": "Original file size in bytes (1 to 10485760 = 10 MB max)."
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Total number of sequential base64 chunks stored in the chunks subcollection (1 to 24)."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "private"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uploadId",
+        "ownerId",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "chunkCount",
+        "visibility",
+        "isPublic",
+        "createdAt"
+      ]
+    },
+    "UploadBlobChunk": {
+      "title": "UploadBlobChunk",
+      "description": "Immutable base64 binary chunk belonging to an UploadBlobManifest document.",
+      "type": "object",
+      "properties": {
+        "uploadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chunkIndex": {
+          "type": "number",
+          "description": "Zero-based chunk index (0 to 23)."
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 720000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uploadId",
+        "ownerId",
+        "chunkIndex",
+        "data",
         "createdAt"
       ]
     }
@@ -559,7 +1068,31 @@
     },
     "/publicUploads/{uploadId}": {
       "schema": { "$ref": "#/entities/PublicUpload" },
-      "description": "Searchable public study notes, documents, files, and handwriting sheets uploaded by FocusX users."
+      "description": "Searchable study notes, documents, files, and handwriting sheets (public content open; private items store metadata only with empty content/downloadURL/previewThumb)."
+    },
+    "/uploadBlobs/{uploadId}": {
+      "schema": { "$ref": "#/entities/UploadBlobManifest" },
+      "description": "Manifest for chunked uploaded binary files (up to 10 MB). Readable by signed-in users if public, or strictly by owner/approved requester if private."
+    },
+    "/uploadBlobs/{uploadId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/UploadBlobChunk" },
+      "description": "Immutable base64 chunks of an uploaded document gated on parent /uploadBlobs/{uploadId} visibility and approval."
+    },
+    "/privateCodeVaults/{vaultKey}": {
+      "schema": { "$ref": "#/entities/PrivateCodeVault" },
+      "description": "Non-enumerable code-hash-keyed unlock records for private notes."
+    },
+    "/accessRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/AccessRequest" },
+      "description": "Approval-only permission requests between requesters and private note owners, strictly isolated to owner and requester."
+    },
+    "/directConversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/DirectConversation" },
+      "description": "Private 1-on-1 direct message threads accessible only to participantA and participantB."
+    },
+    "/directConversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Immutable direct messages inside a 1-on-1 conversation, readable and creatable strictly by the two participants."
     },
     "/usernames/{username}": {
       "schema": { "$ref": "#/entities/UsernameReservation" },
@@ -572,6 +1105,10 @@
     "/users/{userId}/focusLogs/{logId}": {
       "schema": { "$ref": "#/entities/FocusSessionLog" },
       "description": "User's private immutable focus session logs subcollection gated on parent /users/{userId} existence."
+    },
+    "/users/{userId}/privateVaults/{uploadId}": {
+      "schema": { "$ref": "#/entities/PrivateNoteVault" },
+      "description": "Private note vault holding full content and download URL for private uploads, readable by the owner or an approved requester."
     }
   }
 }

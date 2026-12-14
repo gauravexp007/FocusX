@@ -12,7 +12,7 @@ import {
   setDoc,
   updateDoc,
   where,
-} from 'firebase/firestore';
+} from 'firebase/firestore/lite';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import { AcademicTask, FocusSessionLog, TaskStatus, UserPreferences } from '../types';
 import { checkUsernameInRTDB } from './realtimeDbSync';
@@ -424,6 +424,41 @@ export async function deleteCloudTask(uid: string, taskId: string): Promise<void
   }
 }
 
+const WEEKDAY_SHORTS: readonly FocusSessionLog['dayShort'][] = [
+  'Sun',
+  'Mon',
+  'Tue',
+  'Wed',
+  'Thu',
+  'Fri',
+  'Sat',
+];
+
+function toLocalIsoDate(dt: Date): string {
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function resolveFocusLogDate(docId: string, createdAt: unknown): Date {
+  if (
+    createdAt &&
+    typeof createdAt === 'object' &&
+    'toDate' in createdAt &&
+    typeof (createdAt as { toDate?: unknown }).toDate === 'function'
+  ) {
+    const dt = (createdAt as { toDate: () => Date }).toDate();
+    if (!Number.isNaN(dt.getTime())) return dt;
+  }
+  const match = docId.match(/(\d{12,14})/);
+  if (match) {
+    const parsed = new Date(Number(match[1]));
+    if (!Number.isNaN(parsed.getTime())) return parsed;
+  }
+  return new Date();
+}
+
 export async function loadCloudFocusLogs(uid: string): Promise<FocusSessionLog[]> {
   const path = `users/${uid}/focusLogs`;
   try {
@@ -435,12 +470,19 @@ export async function loadCloudFocusLogs(uid: string): Promise<FocusSessionLog[]
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data();
+      const resolvedDate = resolveFocusLogDate(d.id, data.createdAt);
+      const fallbackDay = WEEKDAY_SHORTS[resolvedDate.getDay()] || 'Mon';
+      const isoDate =
+        typeof data.isoDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.isoDate)
+          ? data.isoDate
+          : toLocalIsoDate(resolvedDate);
       return {
         id: d.id,
         subject: typeof data.subject === 'string' ? data.subject : 'Deep Focus',
         durationMinutes: typeof data.durationMinutes === 'number' ? data.durationMinutes : 25,
         completedAt: typeof data.completedAt === 'string' ? data.completedAt : 'Today',
-        dayShort: VALID_DAYS.has(data.dayShort) ? data.dayShort : 'Thu',
+        dayShort: VALID_DAYS.has(data.dayShort) ? data.dayShort : fallbackDay,
+        isoDate,
         taskTitle: typeof data.taskTitle === 'string' && data.taskTitle ? data.taskTitle : undefined,
       } as FocusSessionLog;
     });
@@ -453,13 +495,14 @@ export async function createCloudFocusLog(uid: string, log: FocusSessionLog): Pr
   const safeId = sanitizeDocId(log.id, 'focus');
   const path = `users/${uid}/focusLogs/${safeId}`;
   const ref = doc(db, 'users', uid, 'focusLogs', safeId);
+  const todayShort = WEEKDAY_SHORTS[new Date().getDay()] || 'Mon';
   try {
     await setDoc(ref, {
       ownerId: uid,
       subject: clampString(log.subject, 'Deep Focus', 1, 60),
       durationMinutes: clampNumber(log.durationMinutes, 25, 1, 240),
       completedAt: clampString(log.completedAt, 'Today', 1, 40),
-      dayShort: VALID_DAYS.has(log.dayShort) ? log.dayShort : 'Thu',
+      dayShort: VALID_DAYS.has(log.dayShort) ? log.dayShort : todayShort,
       taskTitle: typeof log.taskTitle === 'string' ? log.taskTitle.trim().slice(0, 160) : '',
       createdAt: serverTimestamp(),
     });

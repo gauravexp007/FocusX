@@ -5,37 +5,30 @@ import { getDatabase } from 'firebase/database';
 import {
   doc,
   Firestore,
-  getDocFromServer,
+  getDoc,
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-} from 'firebase/firestore';
+  setLogLevel,
+} from 'firebase/firestore/lite';
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const resolvedConfig = {
   ...firebaseConfig,
-  apiKey: firebaseConfig.apiKey || 'AIzaSyCCMWicyRcSodxr4bjpePTnq1ANEcQMTvc',
-  authDomain: firebaseConfig.authDomain || 'focusx-6ff09.firebaseapp.com',
-  databaseURL: 'https://focusx-6ff09-default-rtdb.firebaseio.com',
-  projectId: firebaseConfig.projectId || 'focusx-6ff09',
-  storageBucket: firebaseConfig.storageBucket || 'focusx-6ff09.firebasestorage.app',
-  messagingSenderId: firebaseConfig.messagingSenderId || '833069090399',
-  appId: firebaseConfig.appId || '1:833069090399:web:9e6e409bd110c72a307dea',
-  measurementId: firebaseConfig.measurementId || 'G-YJSDRS36HX',
+  databaseURL: `https://${firebaseConfig.projectId}-default-rtdb.firebaseio.com`,
 };
 
 export const app = initializeApp(resolvedConfig);
 
-function createFastFirestore(): Firestore {
+// Keep internal SDK transport logs quiet for expected unauthenticated connectivity probes
+setLogLevel('error');
+
+function createReliableFirestore(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
+        ignoreUndefinedProperties: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
@@ -44,9 +37,9 @@ function createFastFirestore(): Firestore {
   }
 }
 
-export const db = createFastFirestore();
+export const db = createReliableFirestore();
 export const rtdb = getDatabase(app, resolvedConfig.databaseURL);
-export const storage = getStorage(app, `gs://${resolvedConfig.storageBucket}`);
+export const storage = getStorage(app, `gs://${firebaseConfig.storageBucket}`);
 export const auth = getAuth(app);
 
 // Keep GoogleAuthProvider lean (no forced account-chooser detour for single-session returning users)
@@ -54,35 +47,30 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('profile');
 googleProvider.addScope('email');
 
-// Defer optional Analytics & startup connection probe so they never block auth or initial data fetches
+// Validate database connectivity on startup via direct REST request without blocking auth or render
+async function testConnection() {
+  try {
+    await getDoc(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your database connection configuration.');
+    }
+  }
+}
+
 if (typeof window !== 'undefined') {
-  const runDeferredInit = () => {
+  void testConnection();
+
+  if (firebaseConfig.measurementId) {
     isAnalyticsSupported()
       .then((supported) => {
-        if (supported && resolvedConfig.measurementId) {
+        if (supported) {
           getAnalytics(app);
         }
       })
       .catch(() => {
         // Analytics is optional and may be blocked in restricted environments
       });
-
-    getDocFromServer(doc(db, 'test', 'connection')).catch((error) => {
-      if (error instanceof Error && error.message.includes('the client is offline')) {
-        console.error('Please check your database connection configuration.');
-      }
-    });
-  };
-
-  const idleCb = (
-    window as unknown as {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void;
-    }
-  ).requestIdleCallback;
-  if (typeof idleCb === 'function') {
-    idleCb(runDeferredInit, { timeout: 2500 });
-  } else {
-    globalThis.setTimeout(runDeferredInit, 1200);
   }
 }
 

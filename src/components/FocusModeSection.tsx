@@ -62,12 +62,11 @@ const SOUNDS: Array<{ id: SoundscapeId; label: string; desc: string }> = [
 ];
 
 const DEFAULT_SUBJECTS = [
-  'Organic Chemistry',
-  'Calculus II',
-  'Cognitive Psych',
-  'Algorithms',
-  'Neurobiology',
-  'Macroeconomics',
+  'Deep Focus',
+  'Reading',
+  'Problem Solving',
+  'Writing',
+  'Revision',
 ];
 
 function formatClock(sec: number): string {
@@ -469,23 +468,29 @@ export const FocusModeSection: React.FC<FocusModeSectionProps> = ({
                 </span>
               </div>
               <div className="flex flex-col divide-y divide-[#F0E5EB] dark:divide-[#2B2533] max-h-48 overflow-y-auto">
-                {focusLogs.slice(0, 5).map((log) => (
-                  <div key={log.id} className="py-2 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
-                        {log.subject}
+                {focusLogs.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-[#8A7177] dark:text-[#9D8F99]">
+                    No focus sessions logged yet. Start the timer to record your first block.
+                  </p>
+                ) : (
+                  focusLogs.slice(0, 5).map((log) => (
+                    <div key={log.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#1F1A1E] dark:text-[#F5EFF3] truncate">
+                          {log.subject}
+                        </div>
+                        <div className="text-[#8A7177] dark:text-[#9D8F99] truncate">
+                          {log.taskTitle ? `${log.taskTitle} · ` : ''}
+                          {log.completedAt}
+                        </div>
                       </div>
-                      <div className="text-[#8A7177] dark:text-[#9D8F99] truncate">
-                        {log.taskTitle ? `${log.taskTitle} · ` : ''}
-                        {log.completedAt}
-                      </div>
+                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#006948] dark:text-[#6EE7B7] tabular-nums shrink-0">
+                        <Clock className="w-3 h-3" />
+                        {log.durationMinutes}m
+                      </span>
                     </div>
-                    <span className="inline-flex items-center gap-1 font-mono font-semibold text-[#006948] dark:text-[#6EE7B7] tabular-nums shrink-0">
-                      <Clock className="w-3 h-3" />
-                      {log.durationMinutes}m
-                    </span>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </section>
           )}

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion, MotionValue, useScroll, useSpring, useTransform } from 'motion/react';
-import { ArrowDown, ArrowRight, RotateCcw, UserCircle2 } from 'lucide-react';
+import { AnimatePresence, motion, MotionValue, useScroll, useSpring, useTransform } from 'motion/react';
+import { ArrowDown, ArrowRight, Menu, RotateCcw, X } from 'lucide-react';
 import { SectionId } from '../types';
 import { FLOW_EASE, HoverRollText, SOFT_SPRING } from './MotionPrimitives';
 import { prefersReducedMotion } from '../utils/gsapMotion';
@@ -13,6 +13,8 @@ import {
   SectionBackgroundLayer,
   SectionForegroundAccents,
 } from './LandingSectionLayers';
+import { NoteAccessRequest } from '../utils/socialService';
+import { NotificationCenter } from './NotificationCenter';
 
 interface LandingPageProps {
   onEnterWorkspace: (targetSection?: SectionId) => void;
@@ -24,6 +26,14 @@ interface LandingPageProps {
   } | null;
   onOpenAuthModal?: (mode?: 'login' | 'signup') => void;
   onOpenProfileSection?: () => void;
+  incomingRequests?: NoteAccessRequest[];
+  outgoingRequests?: NoteAccessRequest[];
+  onRespondAccessRequest?: (
+    request: NoteAccessRequest,
+    decision: 'approved' | 'declined'
+  ) => Promise<void>;
+  onMarkNotificationsRead?: () => void;
+  onOpenApprovedUpload?: (uploadId: string) => void;
 }
 
 interface LandingFeatureItem {
@@ -622,6 +632,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   user,
   onOpenAuthModal,
   onOpenProfileSection,
+  incomingRequests = [],
+  outgoingRequests = [],
+  onRespondAccessRequest,
+  onMarkNotificationsRead,
+  onOpenApprovedUpload,
 }) => {
   const reduced = prefersReducedMotion();
   const [typedText, setTypedText] = useState(reduced ? TYPED_DESCRIPTION : '');
@@ -631,9 +646,26 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [activeShape, setActiveShape] = useState<ParticleShapeId>('hero');
   const [disintegratePulse, setDisintegratePulse] = useState(0);
   const [hoveredLetterIdx, setHoveredLetterIdx] = useState<number | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const spotParallaxRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    const onResize = () => {
+      if (window.innerWidth >= 1024) setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [mobileNavOpen]);
 
   // Continuous page scroll progress for top hairline loader & interactive chapter rail
   const { scrollYProgress } = useScroll();
@@ -776,6 +808,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, [introSettled]);
 
   const handleJumpToFeature = (id: string) => {
+    setMobileNavOpen(false);
     lenisScrollTo(`#landing-${id}`, { duration: 1.05, offset: -76 });
   };
 
@@ -870,7 +903,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               }
             : undefined
         }
-        className={`fixed top-3 left-3 right-3 sm:left-6 sm:right-6 z-40 h-[62px] max-w-[1160px] mx-auto rounded-full overflow-hidden fx-liquid-glass-frame ${
+        className={`fixed top-2.5 sm:top-3 left-2.5 right-2.5 sm:left-5 sm:right-5 lg:left-6 lg:right-6 z-40 h-[56px] sm:h-[60px] lg:h-[62px] max-w-[1160px] mx-auto rounded-full overflow-hidden fx-liquid-glass-frame ${
           introSettled ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
       >
@@ -880,13 +913,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           className="absolute inset-0 rounded-full overflow-hidden fx-liquid-sheen-layer pointer-events-none"
         />
 
-        <div className="fx-liquid-nav-content relative z-10 h-full px-4 sm:px-7 flex items-center justify-between gap-8">
+        <div className="fx-liquid-nav-content relative z-10 h-full px-3 sm:px-5 lg:px-7 flex items-center justify-between gap-2 sm:gap-4 lg:gap-6 xl:gap-8">
           {/* Zone 1: Interactive hover-wave wordmark with liquid scroll-filling "X" */}
           <button
             type="button"
-            onClick={() => lenisScrollTo(0, { duration: 0.9 })}
+            onClick={() => {
+              setMobileNavOpen(false);
+              lenisScrollTo(0, { duration: 0.9 });
+            }}
             aria-label="FocusX — back to top"
-            className="group fx-lemon text-[19px] font-bold tracking-wide text-[#141218] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948] rounded-md inline-flex items-baseline"
+            className="group fx-lemon text-[16px] sm:text-[18px] lg:text-[19px] font-bold tracking-wide text-[#141218] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948] rounded-md inline-flex items-baseline"
           >
             {BRAND_LETTERS.map((ch, idx) =>
               ch === 'X' ? (
@@ -994,10 +1030,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             )}
           </button>
 
-          {/* Zone 2: Clean single-line text links with kinetic hover roll */}
+          {/* Zone 2: Clean single-line text links (shown inline from lg: 1024px+ so tablet & mobile never clip) */}
           <nav
             aria-label="Landing sections"
-            className="hidden md:flex items-center gap-7 text-sm font-semibold text-[#1E1A24]"
+            className="hidden lg:flex items-center lg:gap-4 xl:gap-7 text-[13px] xl:text-sm font-semibold text-[#1E1A24] min-w-0"
           >
             <button
               type="button"
@@ -1036,13 +1072,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </button>
           </nav>
 
-          {/* Zone 3: Profile Icon + Log In + Open Workspace */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Log In + Open Workspace + Profile Icon + Mobile/Tablet Menu Trigger */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {!user && onOpenAuthModal && (
               <button
                 type="button"
-                onClick={() => onOpenAuthModal('login')}
-                className="hidden sm:inline-flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-[#1E1A24] hover:text-[#006948] hover:bg-white/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onOpenAuthModal('login');
+                }}
+                className="hidden sm:inline-flex items-center px-2.5 lg:px-3 py-1.5 lg:py-2 rounded-xl text-xs font-semibold text-[#1E1A24] hover:text-[#006948] hover:bg-white/60 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <HoverRollText text="Log In" />
               </button>
@@ -1050,46 +1089,145 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
             <button
               type="button"
-              onClick={() => onEnterWorkspace('overview')}
-              className="group inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-xs font-semibold transition-colors duration-300 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
+              onClick={() => {
+                setMobileNavOpen(false);
+                onEnterWorkspace('overview');
+              }}
+              className="group inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full sm:rounded-xl bg-[#141218] hover:bg-[#006948] text-white text-[11px] sm:text-xs font-semibold transition-colors duration-300 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
             >
-              <HoverRollText text="Open Workspace" />
-              <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
+              <span className="sm:hidden">Workspace</span>
+              <span className="hidden sm:inline">
+                <HoverRollText text="Open Workspace" />
+              </span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5 shrink-0" />
             </button>
 
-            {onOpenProfileSection && (
+            {user &&
+              onRespondAccessRequest &&
+              onMarkNotificationsRead &&
+              onOpenApprovedUpload && (
+                <NotificationCenter
+                  incoming={incomingRequests}
+                  outgoing={outgoingRequests}
+                  onRespond={onRespondAccessRequest}
+                  onMarkAllRead={onMarkNotificationsRead}
+                  onOpenApprovedNote={onOpenApprovedUpload}
+                  forceLight
+                />
+              )}
+
+            {user && onOpenProfileSection && (
               <button
                 type="button"
-                onClick={onOpenProfileSection}
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onOpenProfileSection();
+                }}
                 aria-label="Open your FocusX profile"
-                title={
-                  user
-                    ? `Profile (${studentName || user.displayName || user.email || 'Account'})`
-                    : 'Create or edit your FocusX profile'
-                }
-                className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-white/90 hover:bg-white border border-black/12 hover:border-[#006948]/50 text-[#141218] hover:text-[#006948] shadow-xs transition-all cursor-pointer shrink-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
+                title={`Profile (${studentName || user.displayName || user.email || 'Account'})`}
+                className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 hover:bg-white border border-black/12 hover:border-[#006948]/50 text-[#141218] hover:text-[#006948] shadow-xs transition-all cursor-pointer shrink-0 overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
               >
-                {user?.photoURL ? (
+                {user.photoURL ? (
                   <img
                     src={user.photoURL}
                     alt={studentName || user.displayName || 'Profile avatar'}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
                   />
-                ) : user ? (
+                ) : (
                   <span className="w-full h-full bg-[#006948] text-white text-xs font-bold flex items-center justify-center">
                     {(studentName || user.displayName || user.email || 'F')
                       .charAt(0)
                       .toUpperCase()}
                   </span>
-                ) : (
-                  <UserCircle2 className="w-5 h-5" />
                 )}
               </button>
             )}
+
+            {/* Mobile & Tablet Navigation Menu Button */}
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileNavOpen}
+              className="inline-flex lg:hidden items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/80 hover:bg-white border border-black/10 text-[#141218] hover:text-[#006948] transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#006948]"
+            >
+              {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
           </div>
         </div>
       </header>
+
+      {/* Responsive Mobile & Tablet Floating Navigation Drawer */}
+      <AnimatePresence>
+        {mobileNavOpen && (
+          <>
+            <motion.div
+              key="landing-nav-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setMobileNavOpen(false)}
+              className="fixed inset-0 z-30 bg-black/15 backdrop-blur-[2px] lg:hidden"
+            />
+            <motion.nav
+              key="landing-nav-drawer"
+              aria-label="Mobile navigation"
+              initial={{ opacity: 0, y: -10, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -8, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: FLOW_EASE }}
+              className="fixed top-[68px] sm:top-[76px] left-2.5 right-2.5 sm:left-5 sm:right-5 max-w-[540px] mx-auto z-40 lg:hidden rounded-3xl bg-white/92 backdrop-blur-xl border border-white/90 shadow-[0_24px_60px_-20px_rgba(20,18,24,0.22)] p-3"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {[
+                  { id: 'focus', label: 'Focus' },
+                  { id: 'tasks', label: 'Tasks' },
+                  { id: 'reading', label: 'Reading' },
+                  { id: 'handwriting', label: 'Handwriting' },
+                  { id: 'games', label: 'Games' },
+                  { id: 'notes', label: 'Notes' },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleJumpToFeature(item.id)}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-2xl text-left text-sm font-semibold text-[#1E1A24] hover:text-[#006948] hover:bg-[#006948]/[0.07] transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {!user && onOpenAuthModal && (
+                <div className="sm:hidden mt-2.5 pt-2.5 border-t border-black/[0.07] flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      onOpenAuthModal('login');
+                    }}
+                    className="flex-1 min-h-[44px] px-4 py-2 rounded-2xl bg-[#F4F1F7] hover:bg-[#EAE5F0] text-[#141218] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Log In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      onOpenAuthModal('signup');
+                    }}
+                    className="flex-1 min-h-[44px] px-4 py-2 rounded-2xl bg-[#006948] hover:bg-[#00553A] text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    Sign Up
+                  </button>
+                </div>
+              )}
+            </motion.nav>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Interactive Right-Edge Chapter Scroll Rail (Desktop, after intro settles) */}
       {introSettled && (
